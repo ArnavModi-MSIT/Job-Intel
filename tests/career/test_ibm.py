@@ -17,6 +17,22 @@ def page(rows, total, **extra):
 
 
 class IBMTests(unittest.TestCase):
+    def setUp(self):
+        # Detail pages are fetched per job for the experience field; no network here.
+        patcher = patch.object(ibm, 'get_text', return_value='<p>no experience field</p>')
+        self.get_text = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_years_of_experience_comes_from_detail_widget(self):
+        widget = '<div><strong>Years of Experience:</strong><br>5&nbsp;-&nbsp;7\n</div>'
+        self.get_text.return_value = widget
+        with patch.object(ibm,'post_json',return_value=page([hit(1)],1)),patch.object(ibm.time,'sleep'):
+            result = ibm.collect()
+        self.assertEqual(result.status, 'ok')
+        self.assertIn('Years of Experience: 5 - 7', result[0]['description'])
+        from backend.core.experience import experience_requirements
+        self.assertEqual(experience_requirements(result[0]['description'])[0], 5)
+
     def test_paginates_by_received_rows_and_preserves_qualification_tail(self):
         body='<p>'+'Introduction '*700+'</p><p>Qualifications: 0-1 years</p>'
         with patch.object(ibm,'post_json',side_effect=[page([hit(1,body=body),hit(2)],3),page([hit(3)],3)]) as post, patch.object(ibm.time,'sleep'):

@@ -18,18 +18,26 @@ export default function CareerExportPanel({ platform, filtered, exportFilters, l
   const [exportBusy, setExportBusy] = useState(false);
   const [exportLimit, setExportLimit] = useState(100);
   const [exportNotice, setExportNotice] = useState("");
-  async function downloadTopJobs() {
+  async function downloadTopJobs(allowStale = false) {
     if (!platform || !filtered.length) return;
     const ids = filtered.slice(0, exportLimit).map(job => job.id);
     setExportBusy(true); onError(""); setExportNotice("");
     try {
       const payload = await platformRequest<CareerExport>("/career-exports", platform.token, {
-        ids, limit: exportLimit, filters: exportFilters,
+        ids, limit: exportLimit, filters: exportFilters, allow_stale: allowStale,
       });
       saveJson(payload, payload.filename);
       setExportNotice(`Download requested for ${payload.count} jobs. After saving the file, remove this exact batch to show the next jobs.`);
       await onChanged();
-    } catch (e) { onError(e instanceof Error ? e.message : "Could not export jobs"); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not export jobs";
+      // Stale postings: ask before shipping them, never export them silently.
+      if (!allowStale && /last seen more than/.test(message) && window.confirm(`${message}\n\nExport anyway?`)) {
+        setExportBusy(false);
+        return downloadTopJobs(true);
+      }
+      onError(message);
+    }
     finally { setExportBusy(false); }
   }
 
@@ -64,7 +72,7 @@ export default function CareerExportPanel({ platform, filtered, exportFilters, l
             <p className="text-sm text-gray-600 mt-1">Export the first {Math.min(exportLimit, filtered.length)} jobs in this filtered list, in the same order, with their full stored descriptions.</p>
             <div className="flex flex-wrap gap-2 mt-3">
               <label className="flex items-center gap-2 text-sm">Jobs per JSON<select className="rounded-md border border-gray-300 bg-white px-3 py-2" value={exportLimit} disabled={exportBusy} onChange={e => setExportLimit(Number(e.target.value))}>{[50, 100, 250, 500, 1000].map(size => <option key={size} value={size}>{size}</option>)}</select></label>
-              <button className="rounded-md bg-sky-700 text-white px-4 py-2 text-sm disabled:opacity-40" disabled={exportBusy || loading || !!loadError || !platform || !filtered.length} onClick={() => void downloadTopJobs()}>{exportBusy ? "Working…" : `Download top ${Math.min(exportLimit, filtered.length)} JSON`}</button>
+              <button className="rounded-md bg-sky-700 text-white px-4 py-2 text-sm disabled:opacity-40" disabled={exportBusy || loading || !!loadError || !platform || !filtered.length} onClick={() => void downloadTopJobs(false)}>{exportBusy ? "Working…" : `Download top ${Math.min(exportLimit, filtered.length)} JSON`}</button>
               {platform?.latest_export && <><button className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:opacity-40" disabled={exportBusy} onClick={() => void downloadLastBatch()}>Download last batch again</button><button className="rounded-md border border-amber-300 bg-white px-3 py-2 text-sm disabled:opacity-40" disabled={exportBusy || !platform.latest_export.remaining_count} onClick={() => void removeLastBatch()}>Remove downloaded batch ({platform.latest_export.remaining_count})</button></>}
             </div>
             {platform?.latest_export && <p className="text-xs text-gray-500 mt-2 break-all">Last JSON: {platform.latest_export.filename} · {platform.latest_export.count} jobs · {platform.latest_export.remaining_count} still in the list. Removal is separate from download and can be undone.</p>}

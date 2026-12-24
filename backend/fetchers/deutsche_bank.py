@@ -10,10 +10,10 @@ SearchCriteria=[{"CriterionName":"PositionLocation.Country",
 own internal country code, taken directly from the user's own
 careers.db.com URL (?country=81), not guessed.
 
-No description field is available even when explicitly requested
-(PositionFormattedDescription.Content comes back as an empty object on
-every record checked) — same "no per-job body in the list response"
-situation as fetchers/goldman_sachs.py and fetchers/indiamart.py.
+No description field is available in the search response
+(PositionFormattedDescription.Content comes back empty), but the SPA's own
+detail endpoint https://api-deutschebank.beesite.de/jobhtml/{id}.json
+returns the full role HTML, which is fetched per posting.
 
 Job detail URL confirmed live via a real rendered page (the API's own
 PositionURI field is a dead /index.php path that 404s on every host
@@ -28,8 +28,11 @@ real signal from a genuine top-tier global bank.
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
+
+from backend.fetchers.standard import strip_html
 
 log = logging.getLogger("jobbot")
 
@@ -84,6 +87,36 @@ def _get(first_item):
     return None
 
 
+JOBHTML_URL = "https://api-deutschebank.beesite.de/jobhtml/{}.json"
+
+
+def fetch_description(position_id):
+    """Full role text from the site's own detail endpoint (the one its SPA
+    calls): GET /jobhtml/{PositionID}.json -> {"html": "..."} — confirmed
+    live. Returns "" on any failure; a missing body never drops the job."""
+    for attempt in range(RETRIES):
+        try:
+            r = SESSION.get(JOBHTML_URL.format(position_id), timeout=TIMEOUT)
+            if r.status_code >= 500:
+                time.sleep(RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)])
+                continue
+            if r.status_code != 200:
+                return ""
+            return strip_html(r.json().get("html") or "", max_chars=None)
+        except (requests.RequestException, ValueError, AttributeError):
+            time.sleep(RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)])
+    return ""
+
+
+def _enrich(jobs, deadline):
+    def one(job):
+        if deadline is not None and time.monotonic() >= deadline:
+            return
+        job["description"] = fetch_description(job["source_id"])
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(one, jobs))
+
+
 def collect(deadline=None):
     jobs = []
     seen_ids = set()
@@ -133,4 +166,5 @@ def collect(deadline=None):
 
     if not jobs:
         raise RuntimeError("deutsche_bank fetcher: no jobs fetched")
+    _enrich(jobs, deadline)
     return jobs

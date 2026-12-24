@@ -64,6 +64,7 @@ class CareerExportRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=1000)
     limit: Literal[50, 100, 250, 500, 1000] = 100
     filters: dict[str, str | bool | int | float | None] = Field(default_factory=dict, max_length=20)
+    allow_stale: bool = False
 
 
 @router.post("/career-exports")
@@ -73,7 +74,7 @@ def career_export(req: CareerExportRequest, service=Depends(authorize)):
     summaries = {row["id"]: row for row in data.job_list_payload(selected)} if not selected.empty else {}
     conn = data.connect()
     try:
-        payload = create_export(conn, req.ids, summaries, req.filters, req.limit)
+        payload = create_export(conn, req.ids, summaries, req.filters, req.limit, req.allow_stale)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     finally:

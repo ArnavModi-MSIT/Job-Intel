@@ -23,7 +23,7 @@ DB_PATH = str(CAREER_DB)
 if not Path(DB_PATH).exists():
     raise SystemExit("No jobs database yet — run python run.py first.")
 
-conn = sqlite3.connect(DB_PATH)
+conn = sqlite3.connect(DB_PATH, timeout=30)
 conn.row_factory = sqlite3.Row
 
 

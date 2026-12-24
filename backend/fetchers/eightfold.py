@@ -180,19 +180,40 @@ def fetch_eightfold(cfg, deadline=None):
             "tenant reports %s total) — results are TRUNCATED",
             cfg.get("company"), MAX_PAGES, len(jobs), total,
         )
-    if cfg.get("fetch_details"):
+    if cfg.get("fetch_details", True):
         def enrich(job):
             if deadline is not None and time.monotonic() >= deadline:
                 return job
-            job["description"] = fetch_description(job)
+            # The "Department: X" list stub is metadata, not a description:
+            # replace it with the real text and keep it only as a last resort.
+            stub = job["description"]
+            job["description"] = fetch_position_description(cfg, job) or fetch_description(job) or stub
             return job
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             jobs = list(pool.map(enrich, jobs))
-    if cfg.get("fetch_details") and any(not job["description"] for job in jobs):
-        errors.append('Some public detail descriptions are unavailable.')
+        if any(not job["description"] or job["description"].startswith("Department:") for job in jobs):
+            errors.append('Some public detail descriptions are unavailable.')
     if errors:
         return CollectionResult(jobs, status="partial", error='; '.join(errors))
     return jobs
+
+
+def fetch_position_description(cfg, job):
+    """Public PCSX detail endpoint: carries the full `jobDescription` text
+    (confirmed live on UKG). Returns "" on any failure."""
+    if not job.get("source_id"):
+        return ""
+    try:
+        r = SESSION.get(
+            f"https://{cfg['host']}/api/pcsx/position_details",
+            params={"position_id": job["source_id"], "domain": cfg["domain"], "hl": "en"},
+            headers={"Referer": f"https://{cfg['host']}/careers"}, timeout=TIMEOUT)
+        if r.status_code != 200:
+            return ""
+        text = ((r.json().get("data") or {}).get("jobDescription") or "").strip()
+    except (requests.RequestException, ValueError, AttributeError):
+        return ""
+    return strip_html(text, max_chars=None) if "<" in text else text
 
 
 def fetch_description(job):

@@ -189,7 +189,7 @@ WORKDAY = [
      "site": "External_Career_Site", "fetch_details": True},
     {"company": "nvidia", "tenant": "nvidia", "wd_server": "wd5", "site": "NVIDIAExternalCareerSite", "fetch_details": True},
     {"company": "intel", "tenant": "intel", "wd_server": "wd1", "site": "External", "fetch_details": True},
-    {"company": "samsung", "tenant": "sec", "wd_server": "wd3", "site": "Samsung_Careers"},
+    {"company": "samsung", "tenant": "sec", "wd_server": "wd3", "site": "Samsung_Careers", "fetch_details": True},
     # HP and Medtronic — verified live via a real 787/1186-row unscoped
     # pagination each (limit=20, matching this file's other unscoped
     # Workday entries), then client-side filtered for a real India location
@@ -210,7 +210,7 @@ WORKDAY = [
     # non-tech); added anyway for the real India-wide tech volume, same
     # "broad India, not NCR-exclusive" precedent as NVIDIA/Intel/Samsung.
     {"company": "hp", "tenant": "hp", "wd_server": "wd5", "site": "ExternalCareerSite", "fetch_details": True},
-    {"company": "medtronic", "tenant": "medtronic", "wd_server": "wd1", "site": "MedtronicCareers"},
+    {"company": "medtronic", "tenant": "medtronic", "wd_server": "wd1", "site": "MedtronicCareers", "fetch_details": True},
     # Text search is bounded but includes US and ambiguous locations.
     # Walmart IND/USA title and IN location prefixes are normalized in the fetcher.
     {"company": "walmart", "tenant": "walmart", "wd_server": "wd504", "site": "WalmartExternal",

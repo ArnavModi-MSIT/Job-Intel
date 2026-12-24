@@ -166,7 +166,7 @@ def run():
 def _run():
     if os.environ.get("JOB_INTEL_OFFLINE") == "1":
         raise RuntimeError("JOB_INTEL_OFFLINE=1 disables collection; use --process-only for saved jobs")
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     try:
         init_db(conn)
         dedup_keys = load_dedup_keys(conn)  # loaded once, updated in-memory as we go
@@ -242,8 +242,11 @@ def _run():
                         non_india += 1
                         continue
                     if jid in existing_ids:
-                        if platform_name in {"standard", "successfactors", "deloitte", "lowes", "myntra", "makemytrip", "ubs", "pwc", "ea", "swissre", "netapp", "workable", "workday_india", "workday", "eightfold", "employer_portals", "oracle", "icims", "swiggy", "zerodha"}:
+                        if platform_name in {"standard", "successfactors", "deloitte", "lowes", "myntra", "makemytrip", "ubs", "pwc", "ea", "swissre", "netapp", "workable", "workday_india", "workday", "eightfold", "employer_portals", "oracle", "icims", "swiggy", "zerodha", "goldman_sachs", "deutsche_bank", "indiamart", "barclays", "apple"}:
                             refresh_collected_description(conn, jid, job)
+                        if platform_name == "amazon":
+                            # Legacy rows carry the hiring legal entity as company.
+                            conn.execute("UPDATE jobs SET company = 'amazon' WHERE id = ? AND company != 'amazon'", (jid,))
                         if platform_name != "atlassian":
                             mark_observed(conn, jid, int(time.time()))
                         if platform_name == "qualcomm_students":
@@ -323,7 +326,7 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if "--process-only" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
             init_db(conn)  # ensures any new columns (e.g. experience_years) exist
             process_backlog(conn)
@@ -331,7 +334,7 @@ if __name__ == "__main__":
             conn.close()
         log.info("process-only: done")
     elif "--reprocess-experience" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
             init_db(conn)
             reset = reset_experience_years(conn)
@@ -341,7 +344,7 @@ if __name__ == "__main__":
             conn.close()
         log.info("reprocess-experience: done")
     elif "--reprocess-skills" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
             init_db(conn)
             reset = reset_skills(conn)
@@ -351,17 +354,17 @@ if __name__ == "__main__":
             conn.close()
         log.info("reprocess-skills: done")
     elif "--cleanup" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         removed = cleanup_old(conn)
         conn.close()
         log.info("cleanup: removed %d rows older than 365 days", removed)
     elif "--prune-non-india" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         removed = prune_non_india(conn)
         conn.close()
         log.info("prune: removed %d non-India rows", removed)
     elif "--remove-internshala" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         # All three historical labels: 'internshala' (pre-split, before
         # internshala_jobs/internshala_internships existed as separate
         # sources) plus both post-split ones — covers a db regardless of
@@ -370,12 +373,12 @@ if __name__ == "__main__":
         conn.close()
         log.info("remove-internshala: deleted %d row(s)", removed)
     elif "--remove-adzuna" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         removed = delete_by_source(conn, ["adzuna"])
         conn.close()
         log.info("remove-adzuna: deleted %d row(s)", removed)
     elif "--refetch-oracle" in sys.argv:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         rows = get_oracle_jobs_missing_description(conn)
         log.info("refetching descriptions for %d oracle job(s)...", len(rows))
         def _oracle_base(c):
@@ -408,7 +411,7 @@ if __name__ == "__main__":
         if cfg is None:
             log.error("'%s' not found in config.WORKDAY", company)
             sys.exit(1)
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
         rows = get_workday_jobs_missing_description(conn, company)
         detail_filter = cfg.get("fetch_details_filter")
         if detail_filter is not None:

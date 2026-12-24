@@ -71,3 +71,18 @@ def dedup_key(company, title, location, description=None, url=None):
         normalize_description(description),
         canonical_job_url(url),
     )
+
+
+MIN_MERGE_DESCRIPTION_CHARS = 200
+
+
+def merge_key(company, title, description):
+    """Key for postings that are the same role advertised under several IDs
+    (typically one requisition per city). Needs a substantial description:
+    short or generic text proves nothing. Empty string means "never merge"."""
+    text = re.sub(r"\s+", " ", (description or "").strip())
+    if len(text) < MIN_MERGE_DESCRIPTION_CHARS:
+        return ""
+    from backend.core.text_clean import clean_title
+    raw = f"{(company or '').strip().lower()}|{normalize_title(clean_title(title))}|{normalize_description(text)}"
+    return hashlib.sha1(raw.encode()).hexdigest()

@@ -10,8 +10,10 @@ import hashlib
 import sqlite3
 import time
 
-from backend.core.dedup import dedup_key
-from backend.core.location import parse_country
+from backend.core.closing_date import extract_closing_date, parse_date
+from backend.core.dedup import dedup_key, merge_key
+from backend.core.location import clean_location, parse_country
+from backend.core.text_clean import clean_title
 
 
 def _add_column_if_missing(conn, alter_sql):
@@ -118,6 +120,16 @@ def init_db(conn):
         "status_checked_at": "INTEGER", "status_evidence": "TEXT NOT NULL DEFAULT ''",
     }.items():
         _add_column_if_missing(conn, f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
+    # Application deadline as an ISO date: from the source when it gives one,
+    # else read from an explicit "closing date / apply by" line in the text.
+    _add_column_if_missing(conn, "ALTER TABLE jobs ADD COLUMN closing_date TEXT")
+    # Same role advertised under several ids (one per city): rows sharing a
+    # non-empty merge_key are shown as one posting with all locations.
+    _add_column_if_missing(conn, "ALTER TABLE jobs ADD COLUMN merge_key TEXT")
+    pending = conn.execute("SELECT id, company, title, description FROM jobs WHERE merge_key IS NULL").fetchall()
+    if pending:
+        conn.executemany("UPDATE jobs SET merge_key = ? WHERE id = ?",
+                         [(merge_key(c, t, d), i) for i, c, t, d in pending])
     conn.execute("""CREATE TABLE IF NOT EXISTS company_runs (
         run_id INTEGER, timestamp INTEGER, company TEXT, platform TEXT,
         status TEXT, fetched INTEGER, india_or_unknown INTEGER,
@@ -153,7 +165,7 @@ def job_id(job):
     """Prefer the ATS's own posting id (stable across URL/content edits);
     fall back to a hash of company+title+url only if no id is present."""
     if job.get("source_id"):
-        return f"{job['company']}:{job['source_id']}"
+        return f"{job.get('id_company') or job['company']}:{job['source_id']}"
     raw = f"{job['company']}|{job['title']}|{job['url']}"
     return hashlib.sha1(raw.encode()).hexdigest()
 
@@ -205,10 +217,12 @@ def save_job(conn, jid, job, source):
     observed_at = int(time.time())
     conn.execute(
         "INSERT OR IGNORE INTO jobs (id, company, title, location, url, "
-        "description, source, score, first_seen, last_seen, posting_status, status_checked_at, status_evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (jid, job["company"], job["title"], job.get("location") or "", job["url"],
+        "description, source, score, first_seen, last_seen, posting_status, status_checked_at, status_evidence, closing_date, merge_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (jid, job["company"], clean_title(job["title"]), clean_location(job.get("location")), job["url"],
          job.get("description") or "", source, 0, observed_at, observed_at,
-         "open", observed_at, "Observed in source feed; verify before applying."),
+         "open", observed_at, "Observed in source feed; verify before applying.",
+         parse_date(job.get("closing_date")) or extract_closing_date(job.get("description")),
+         merge_key(job["company"], job["title"], job.get("description"))),
     )
 
 
@@ -259,13 +273,27 @@ def refresh_atlassian_job(conn, jid, job):
     return True
 
 
+def with_merged_siblings(conn, job_ids):
+    """Ids plus every other id merged into the same displayed posting."""
+    ids = set(job_ids)
+    if not ids:
+        return ids
+    slots = ",".join("?" for _ in ids)
+    keys = [r[0] for r in conn.execute(
+        f"SELECT DISTINCT merge_key FROM jobs WHERE id IN ({slots}) AND merge_key IS NOT NULL AND merge_key != ''", list(ids))]
+    for key in keys:
+        ids.update(r[0] for r in conn.execute("SELECT id FROM jobs WHERE merge_key = ?", (key,)))
+    return ids
+
+
 def mark_dismissed(conn, jid, dismissed=True):
     """Used by the UI's remove button. Committed
     immediately (not batched) since it's a single interactive click, not
     part of a bulk run.py pass."""
-    cur = conn.execute("UPDATE jobs SET dismissed = ? WHERE id = ?", (1 if dismissed else 0, jid))
+    cur = conn.executemany("UPDATE jobs SET dismissed = ? WHERE id = ?",
+                           [(1 if dismissed else 0, i) for i in with_merged_siblings(conn, [jid])])
     conn.commit()
-    return cur.rowcount
+    return 1 if cur.rowcount else 0
 
 
 def mark_dismissed_bulk(conn, job_ids):
@@ -276,14 +304,14 @@ def mark_dismissed_bulk(conn, job_ids):
     separate commits for no benefit. Returns the number of rows affected."""
     if not job_ids:
         return 0
-    cur = conn.executemany("UPDATE jobs SET dismissed = 1 WHERE id = ? AND dismissed = 0", [(jid,) for jid in set(job_ids)])
+    cur = conn.executemany("UPDATE jobs SET dismissed = 1 WHERE id = ? AND dismissed = 0", [(jid,) for jid in with_merged_siblings(conn, job_ids)])
     conn.commit()
     return cur.rowcount
 
 
 def restore_jobs(conn, job_ids):
     cur = conn.executemany("UPDATE jobs SET dismissed = 0 WHERE id = ? AND dismissed = 1",
-                           [(jid,) for jid in set(job_ids)])
+                           [(jid,) for jid in with_merged_siblings(conn, job_ids)])
     conn.commit()
     return cur.rowcount
 
@@ -578,9 +606,12 @@ def refresh_collected_description(conn, jid, job):
         return False
     cur = conn.execute(
         """UPDATE jobs SET description = ?, category = NULL, skills = NULL,
-               experience_years = NULL
+               experience_years = NULL,
+               closing_date = COALESCE(?, closing_date),
+               merge_key = ?
            WHERE id = ? AND COALESCE(description, '') != ?""",
-        (description, jid, description),
+        (description, parse_date(job.get("closing_date")) or extract_closing_date(description),
+         merge_key(job.get("company"), job.get("title"), description), jid, description),
     )
     return cur.rowcount > 0
 

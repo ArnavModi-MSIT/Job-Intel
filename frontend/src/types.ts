@@ -19,6 +19,8 @@ export interface Job {
   tracking_status: TrackingStatus;
   posting_status: PostingStatus;
   status_evidence: string;
+  closing_date: string | null;
+  is_expired: boolean;
   id: string;
   title: string;
   company: string;
@@ -136,4 +138,6 @@ export interface Filters {
   showIndia: boolean;
   hideHighExperience: boolean;
   maxExperienceYears: number;
+  /** Show every posting, only those with a known experience requirement, or only unknown ones. */
+  experienceGroup?: "all" | "known" | "unknown";
 }

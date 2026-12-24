@@ -101,6 +101,23 @@ _NON_CITY_TERMS = {
 _NON_CITY_TOKENS = _NON_CITY_TERMS | set(COUNTRIES)
 
 
+_FOREIGN_CITY_COUNTRY = {
+    "london": "United Kingdom", "manchester": "United Kingdom", "edinburgh": "United Kingdom",
+    "tokyo": "Japan", "osaka": "Japan", "seoul": "South Korea", "suwon": "South Korea",
+    "beijing": "China", "shanghai": "China", "shenzhen": "China", "hong kong": "Hong Kong",
+    "taipei": "Taiwan", "singapore": "Singapore", "dubai": "United Arab Emirates",
+    "abu dhabi": "United Arab Emirates", "sydney": "Australia", "melbourne": "Australia",
+    "toronto": "Canada", "vancouver": "Canada", "paris": "France", "berlin": "Germany",
+    "munich": "Germany", "frankfurt": "Germany", "amsterdam": "Netherlands", "dublin": "Ireland",
+    "zurich": "Switzerland", "warsaw": "Poland", "krakow": "Poland", "madrid": "Spain",
+    "milan": "Italy", "stockholm": "Sweden", "tel aviv": "Israel", "kuala lumpur": "Malaysia",
+    "bangkok": "Thailand", "jakarta": "Indonesia", "manila": "Philippines", "ho chi minh city": "Vietnam",
+    "sao paulo": "Brazil", "mexico city": "Mexico", "new york": "United States", "austin": "United States",
+    "san jose": "United States", "los angeles": "United States", "atlanta": "United States",
+    "dallas": "United States", "houston": "United States", "denver": "United States",
+}
+
+
 def parse_country(location):
     if not location:
         return "Unknown"
@@ -136,6 +153,11 @@ def parse_country(location):
     # to mean Indiana here.
     if re.match(r"^in-", text):
         return "India"
+    # A well-known foreign city with no country spelled out ("London", "Tokyo").
+    for segment in segments:
+        country = _FOREIGN_CITY_COUNTRY.get(segment)
+        if country:
+            return country
     return "Unknown"
 
 
@@ -232,3 +254,78 @@ def is_smartrecruiters_india_location(location):
     """
     if not isinstance(location, str): return False
     return bool(re.search(r"(?:^|,)\s*(?:India|in)\s*(?:\(Remote\))?\s*$",location,re.I))
+
+
+# Indian cities this project's sources post in, mapped to their state, so a
+# bare city ("Jaipur") or a street address that merely contains one can be
+# written as the "City, State, India" form every other source uses.
+_CITY_SPELLINGS = {
+    "bangalore": "Bengaluru", "bengalooru": "Bengaluru", "bangaluru": "Bengaluru", "bengalore": "Bengaluru",
+    "bengaluru urban": "Bengaluru", "bangalore urban": "Bengaluru", "blr": "Bengaluru",
+    "gurgaon": "Gurugram", "bombay": "Mumbai", "madras": "Chennai", "calcutta": "Kolkata",
+    "poona": "Pune", "mysore": "Mysuru", "trivandrum": "Thiruvananthapuram", "cochin": "Kochi",
+    "baroda": "Vadodara", "vizag": "Visakhapatnam", "new delhi": "New Delhi",
+}
+# Segments that only restate the state or country of an Indian city.
+_INDIA_FILLER = {"india", "in", "ind", "ka", "karnataka", "hr", "haryana", "mh", "maharashtra", "tn", "tamil nadu",
+                 "ts", "tg", "telangana", "up", "uttar pradesh", "dl", "delhi", "wb", "west bengal", "gj", "gujarat",
+                 "rj", "rajasthan", "kl", "kerala", "ap", "andhra pradesh", "mp", "madhya pradesh", "pb", "punjab",
+                 "or", "od", "odisha", "ch", "chandigarh", "urban", "rural", "ncr", "karnataka state"}
+_INDIA_CITY_STATES = {
+    "jaipur": ("Jaipur", "Rajasthan"), "bengaluru": ("Bengaluru", "Karnataka"),
+    "bangalore": ("Bengaluru", "Karnataka"), "hyderabad": ("Hyderabad", "Telangana"),
+    "pune": ("Pune", "Maharashtra"), "mumbai": ("Mumbai", "Maharashtra"),
+    "navi mumbai": ("Navi Mumbai", "Maharashtra"), "thane": ("Thane", "Maharashtra"),
+    "chennai": ("Chennai", "Tamil Nadu"), "coimbatore": ("Coimbatore", "Tamil Nadu"),
+    "kolkata": ("Kolkata", "West Bengal"), "gurugram": ("Gurugram", "Haryana"),
+    "gurgaon": ("Gurugram", "Haryana"), "faridabad": ("Faridabad", "Haryana"),
+    "noida": ("Noida", "Uttar Pradesh"), "greater noida": ("Greater Noida", "Uttar Pradesh"),
+    "ghaziabad": ("Ghaziabad", "Uttar Pradesh"), "lucknow": ("Lucknow", "Uttar Pradesh"),
+    "new delhi": ("New Delhi", "Delhi"), "delhi": ("Delhi", "Delhi"),
+    "ahmedabad": ("Ahmedabad", "Gujarat"), "gandhinagar": ("Gandhinagar", "Gujarat"),
+    "chandigarh": ("Chandigarh", "Chandigarh"), "mohali": ("Mohali", "Punjab"),
+    "indore": ("Indore", "Madhya Pradesh"), "bhopal": ("Bhopal", "Madhya Pradesh"),
+    "nagpur": ("Nagpur", "Maharashtra"), "kochi": ("Kochi", "Kerala"),
+    "thiruvananthapuram": ("Thiruvananthapuram", "Kerala"), "mysuru": ("Mysuru", "Karnataka"),
+    "mysore": ("Mysuru", "Karnataka"), "visakhapatnam": ("Visakhapatnam", "Andhra Pradesh"),
+    "bhubaneswar": ("Bhubaneswar", "Odisha"), "vadodara": ("Vadodara", "Gujarat"),
+    "surat": ("Surat", "Gujarat"),
+}
+_STREET_WORDS_RE = re.compile(
+    r"\d|\b(?:road|rd|street|st\.|floor|fl\b|tower|park|block|sector|plot|building|bldg|campus|"
+    r"tech\s*park|highway|nagar|layout|phase|survey|no\.)\b", re.I)
+
+
+def clean_location(location):
+    """Normalize a stored location string.
+
+    - a bare Indian city ("Jaipur") gains its state and country;
+    - a street/building address that names a known Indian city ("Samsung R&D
+      Campus, 1st Floor, Tower B, Bagmane Tech Park, Bengaluru") becomes
+      "City, State, India".
+    Anything else is returned with whitespace tidied, never guessed at."""
+    text = re.sub(r"\s+", " ", (location or "").replace("\xa0", " ")).strip(" ,;")
+    if not text:
+        return ""
+    if ";" in text:
+        return "; ".join(part for part in (clean_location(p) for p in text.split(";")) if part)
+    # One canonical spelling per city: "Bangalore", "Bengaluru, KA", "BLR, IN" ... -> Bengaluru.
+    segments = [seg.strip() for seg in re.split(r"[,]", text) if seg.strip()]
+    head = _CITY_SPELLINGS.get(segments[0].lower(), segments[0]) if segments else ""
+    if head.lower() in _INDIA_CITY_STATES or head.lower() in {v[0].lower() for v in _INDIA_CITY_STATES.values()}:
+        rest = [seg.lower().rstrip(". ") for seg in segments[1:]]
+        if all(seg in _INDIA_FILLER or re.fullmatch(r"\d{5,6}", seg) or seg == head.lower() for seg in rest):
+            city, state = _INDIA_CITY_STATES.get(head.lower()) or next(
+                v for v in _INDIA_CITY_STATES.values() if v[0].lower() == head.lower())
+            return f"{city}, {state}, India"
+    lowered = text.lower()
+    for alias in sorted(_INDIA_CITY_STATES, key=len, reverse=True):
+        if not re.search(rf"\b{re.escape(alias)}\b", lowered):
+            continue
+        city, state = _INDIA_CITY_STATES[alias]
+        if lowered == alias or lowered in (alias + ", india", alias + " india"):
+            return f"{city}, {state}, India"
+        if parse_country(text) in ("India", "Unknown") and _STREET_WORDS_RE.search(text) and ";" not in text:
+            return f"{city}, {state}, India"
+        break
+    return text

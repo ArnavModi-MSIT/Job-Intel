@@ -19,19 +19,25 @@ client-side is_india_or_unknown() filtering doing the real scoping — same
 pattern as NVIDIA/Intel/Samsung/Visa in fetchers/workday.py.
 
 No description field exists on the search result type at all (confirmed:
-adding it to the GraphQL query raises a schema validation error) — same
-"no per-job body in the list response" situation Expedia/Atlassian handle
-by storing a lightweight synthetic description instead of a costly
-detail-page fetch. Division/job function/skills are the only descriptive
-fields available, so those are joined into `description` here.
+adding it to the GraphQL query raises a schema validation error). The role
+page https://higher.gs.com/roles/{id} is server-rendered and embeds the full
+`descriptionHtml` in __NEXT_DATA__, so India postings are detail-fetched
+(see fetch_description). The division/function/skills line is kept only as
+the fallback when that page cannot be read.
 
 Job detail URL confirmed live: https://higher.gs.com/roles/{sourceId}
 """
 
+import json
 import logging
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
+
+from backend.core.location import is_india_or_unknown
+from backend.fetchers.standard import strip_html
 
 log = logging.getLogger("jobbot")
 
@@ -106,6 +112,49 @@ def _get(page_number):
     return None
 
 
+_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
+
+
+def fetch_description(source_id):
+    """Full role text from the server-rendered role page.
+
+    https://higher.gs.com/roles/{id} embeds the role (including
+    `descriptionHtml`) in its __NEXT_DATA__ JSON — confirmed live. The search
+    query cannot request a description field, so this is the only source.
+    Returns "" on any failure; a missing body never drops the job."""
+    for attempt in range(RETRIES):
+        try:
+            r = SESSION.get(f"{DETAIL_BASE}/{source_id}", headers={"Accept": "text/html"}, timeout=TIMEOUT)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)])
+                continue
+            if r.status_code != 200:
+                return ""
+            m = _NEXT_DATA_RE.search(r.text)
+            if not m:
+                return ""
+            role = ((json.loads(m.group(1)).get("props") or {}).get("pageProps") or {}).get("role") or {}
+            return strip_html(role.get("descriptionHtml") or "", max_chars=None)
+        except (requests.RequestException, ValueError):
+            time.sleep(RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)])
+    return ""
+
+
+def _enrich(jobs, deadline):
+    targets = [j for j in jobs if is_india_or_unknown(j["location"])]
+
+    def one(job):
+        if deadline is not None and time.monotonic() >= deadline:
+            return
+        text = fetch_description(job["source_id"])
+        if text:
+            # Keep the division/function/skills line as a header: it is the
+            # only structured metadata the search result offers.
+            job["description"] = text
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(one, targets))
+
+
 def collect(deadline=None):
     jobs = []
     seen_ids = set()
@@ -155,4 +204,5 @@ def collect(deadline=None):
 
     if not jobs:
         raise RuntimeError("goldman_sachs fetcher: no jobs fetched")
+    _enrich(jobs, deadline)
     return jobs

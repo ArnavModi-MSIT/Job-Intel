@@ -10,7 +10,23 @@ def utc_time(value):
     return datetime.fromtimestamp(value, timezone.utc).isoformat() if value is not None else None
 
 
-def create_export(conn, ids, summaries, filters, limit=100):
+STALE_AFTER_SECONDS = 36 * 3600
+
+
+class StaleDataError(ValueError):
+    """Selected postings were last seen too long ago to export without an explicit override."""
+
+
+def data_freshness(rows, now):
+    seen = [r["last_seen"] for r in rows if r.get("last_seen") is not None]
+    stale = [t for t in seen if now - t > STALE_AFTER_SECONDS]
+    return {"newest_last_seen": utc_time(max(seen)) if seen else None,
+            "oldest_last_seen": utc_time(min(seen)) if seen else None,
+            "stale_after_hours": STALE_AFTER_SECONDS // 3600,
+            "stale_count": len(stale), "checked_count": len(seen)}
+
+
+def create_export(conn, ids, summaries, filters, limit=100, allow_stale=False):
     if limit not in (50, 100, 250, 500, 1000) or not 1 <= len(ids) <= limit or len(set(ids)) != len(ids):
         raise ValueError("Choose distinct career jobs within the selected batch size (50, 100, 250, 500 or 1000).")
     slots = ",".join("?" for _ in ids)
@@ -20,6 +36,12 @@ def create_export(conn, ids, summaries, filters, limit=100):
     if set(records) != set(ids) or not set(ids).issubset(summaries):
         raise ValueError("Some jobs are no longer in the career list. Refresh the list and try again.")
     now = int(time.time())
+    freshness = data_freshness(list(records.values()), now)
+    if freshness["stale_count"] and not allow_stale:
+        raise StaleDataError(
+            f"{freshness['stale_count']} of {freshness['checked_count']} selected postings were last seen more than "
+            f"{freshness['stale_after_hours']} hours ago (newest {freshness['newest_last_seen']}). "
+            "Run a fresh collection before exporting, or export anyway.")
     batch_id = uuid.uuid4().hex
     filename = f"career-pages-{datetime.now(timezone.utc):%Y-%m-%d-%H%M%S}-{batch_id[:8]}.json"
     jobs = []
@@ -31,14 +53,17 @@ def create_export(conn, ids, summaries, filters, limit=100):
                      "description_status": "available" if (row["description"] or "").strip() else "missing",
                      "skills": summary["skills"], "required_experience_years": summary["experience_years"],
                      "preferred_experience_years": summary["preferred_experience_years"],
+                     "experience_group": "known" if (summary["experience_years"] >= 0 or summary["preferred_experience_years"] >= 0) else "unknown",
                      "resume_match_pct": summary["match_pct"], "tracking_status": row["tracking_status"],
+                     "merged_count": summary.get("merged_count", 1), "variants": summary.get("variants", []),
+                     "closing_date": summary.get("closing_date"), "is_expired": summary.get("is_expired", False),
                      "posting_status": row["posting_status"], "status_evidence": row["status_evidence"],
                      "first_seen": utc_time(row["first_seen"]), "last_seen": utc_time(row["last_seen"])})
     payload = {"schema_version": 1, "pipeline": "career_pages", "batch_id": batch_id,
                "filename": filename, "exported_at": utc_time(now), "count": len(jobs),
                "selection": {"order": "current_filtered_list", "limit": limit, "filters": filters},
                "note": "Descriptions are exported without truncation from local storage. Source completeness, eligibility and current availability require review.",
-               "jobs": jobs}
+               "jobs": jobs, "data_freshness": freshness}
     payload["description_quality_summary"] = annotate_jobs(jobs)
     with conn:
         conn.execute("INSERT INTO career_exports(batch_id,created_at,filename,payload_json) VALUES(?,?,?,?)",
@@ -70,6 +95,10 @@ def remove_export(conn, batch_id):
     with conn:
         ids = [row[0] for row in conn.execute("""SELECT j.id FROM career_export_items e JOIN jobs j ON j.id=e.job_id
             WHERE e.batch_id=? AND j.dismissed=0 AND j.source NOT GLOB 'reader_*' ORDER BY e.ordinal""", (batch_id,))]
+        # Postings merged into an exported row go with it, so they do not reappear as repeats.
+        from backend.core.storage import with_merged_siblings
+        ids = [i for i in with_merged_siblings(conn, ids) if conn.execute(
+            "SELECT 1 FROM jobs WHERE id=? AND dismissed=0 AND source NOT GLOB 'reader_*'", (i,)).fetchone()]
         conn.executemany("UPDATE jobs SET dismissed=1 WHERE id=?", [(jid,) for jid in ids])
         conn.execute("UPDATE career_exports SET removed_at=COALESCE(removed_at,?) WHERE batch_id=?", (int(time.time()), batch_id))
     return {"removed": len(ids), "ids": ids, "batch_id": batch_id}

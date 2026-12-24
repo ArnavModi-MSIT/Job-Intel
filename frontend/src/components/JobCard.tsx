@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { sourceLabel } from "../platform";
+import { safeHref } from "../safeUrl";
 import type { Job, JobDetail, JobStatePatch } from "../types";
 
 interface Props {
@@ -87,7 +88,7 @@ export default function JobCard({
       <div className="flex gap-4">
         <div className="min-w-0 flex-1">
           <a
-            href={job.url}
+            href={safeHref(job.url)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleOpen}
@@ -114,6 +115,12 @@ export default function JobCard({
               <span className="rounded bg-amber-50 text-amber-800 px-1.5 py-0.5">NCR</span>
             )}
             <span title="Last observed by a collector; verify the posting is still open before applying">Seen {job.last_seen}</span>
+            {job.closing_date && (
+              <span className={job.is_expired ? "rounded bg-red-50 text-red-700 px-1.5 py-0.5" : ""}
+                    title="Closing date stated in the posting">
+                {job.is_expired ? `Expired ${job.closing_date}` : `Closes ${job.closing_date}`}
+              </span>
+            )}
             <span title={job.status_evidence}>{job.posting_status === "open" ? "Open in feed / marked open" : `Posting ${job.posting_status}`}</span>
             {job.tracking_status !== "none" && <strong>{job.tracking_status === "saved" ? "Saved" : "Applied"}</strong>}
           </div>

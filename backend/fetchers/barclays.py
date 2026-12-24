@@ -7,7 +7,9 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
+from .career_html import structured_job
 from .http_client import get_text
+from .standard import strip_html
 from .result import CollectionResult
 
 SEARCH_URL = "https://search.jobs.barclays/search-jobs/India/13015/2/1269750/22/79/50/2"
@@ -42,9 +44,22 @@ def _parse_page(html, page):
 def _description(job, deadline):
     if deadline is not None and time.time() >= deadline:
         return ""
-    soup = BeautifulSoup(_get(job["url"]) or "", "html.parser")
-    description = soup.select_one(".ats-description")
-    return description.get_text(" ", strip=True) if description else ""
+    # Detail fetches fail intermittently under parallel load: retry once
+    # (a missing description is otherwise saved permanently empty).
+    for attempt in range(2):
+        html = _get(job["url"]) or ""
+        soup = BeautifulSoup(html, "html.parser")
+        description = soup.select_one(".ats-description") or soup.select_one(".job-description")
+        text = description.get_text("\n", strip=True) if description else ""
+        if not text:
+            for row in structured_job(html):  # public JobPosting JSON-LD
+                text = strip_html(row.get("description") or "", max_chars=None)
+                if text:
+                    break
+        if text:
+            return text
+        time.sleep(1 + attempt)
+    return ""
 
 
 def collect(deadline=None):
@@ -68,7 +83,7 @@ def collect(deadline=None):
         seen.update(job["source_id"] for job in fresh)
     if len(jobs) != total:
         errors.append(f"received {len(jobs)} of {total} listings")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         descriptions = pool.map(lambda job: _description(job, deadline), jobs)
         for job, description in zip(jobs, descriptions):
             job["description"] = description

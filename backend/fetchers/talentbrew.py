@@ -15,7 +15,8 @@ from bs4 import BeautifulSoup
 
 from .http_client import get_json, get_text
 from .result import CollectionResult
-from .standard import _expansion_location
+from .career_html import structured_job
+from .standard import _expansion_location, strip_html
 
 PAGE_SIZE = 15
 MAX_PAGES = 100
@@ -94,10 +95,24 @@ def fetch(cfg, deadline=None):
             return ""
         if urlsplit(job["url"]).hostname != host:
             return ""
-        with requests.Session() as session:
-            html = get_text(session, job["url"])
-        node = BeautifulSoup(html or "", "html.parser").select_one(".ats-description")
-        return node.get_text("\n", strip=True) if node else ""
+        # The listing session sends a browser User-Agent; a bare session does not and
+        # the career sites answer it with an empty page (Synopsys: every description blank).
+        for attempt in range(2):
+            with requests.Session() as session:
+                session.headers["User-Agent"] = "Mozilla/5.0"
+                html = get_text(session, job["url"])
+            soup = BeautifulSoup(html or "", "html.parser")
+            node = soup.select_one(".ats-description")
+            text = node.get_text("\n", strip=True) if node else ""
+            if not text:
+                for row in structured_job(html or ""):  # public JobPosting JSON-LD
+                    text = strip_html(row.get("description") or "", max_chars=None)
+                    if text:
+                        break
+            if text:
+                return text
+            time.sleep(1)
+        return ""
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         for job, text in zip(jobs, pool.map(detail, jobs)):

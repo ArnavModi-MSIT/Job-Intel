@@ -37,6 +37,8 @@ import logging
 
 import requests
 
+from backend.fetchers.standard import strip_html
+
 log = logging.getLogger("jobbot")
 
 BASE = "https://joblist.klimb.io"
@@ -63,10 +65,26 @@ def _get(customer_id):
     return None
 
 
+def _position_descriptions(slug):
+    """id -> description from /ChatBot/getCustomerId/{slug}, whose `positions`
+    carry the full description (confirmed live). It currently returns only
+    the first page (~20 positions, `loadMore: true`), so this is a partial
+    source: postings beyond it keep an empty description."""
+    try:
+        r = requests.get(f"{BASE}/ChatBot/getCustomerId/{slug}", headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT)
+        r.raise_for_status()
+        positions = r.json().get("positions") or []
+    except (requests.RequestException, ValueError, AttributeError):
+        return {}
+    return {p["id"]: strip_html(p.get("description") or "", max_chars=None)
+            for p in positions if isinstance(p, dict) and p.get("id")}
+
+
 def fetch_company(cfg):
     data = _get(cfg["customer_id"])
     if not data:
         return []
+    descriptions = _position_descriptions(cfg.get("slug") or cfg["company"])
     jobs = []
     for j in data:
         job_id = j.get("id", "")
@@ -79,7 +97,7 @@ def fetch_company(cfg):
             "title": j.get("title", ""),
             "location": location,
             "url": f"{BASE}/job/{job_id}",
-            "description": "",
+            "description": descriptions.get(job_id, ""),
         })
     return jobs
 

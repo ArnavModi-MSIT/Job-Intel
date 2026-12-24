@@ -57,7 +57,13 @@ def _parse_job(j):
     source_id = j.get("id_icims") or j.get("id", "")
 
     return {
-        "company": j.get("company_name") or "Amazon",
+        # company_name is the hiring legal entity ("Adci - Karnataka", "Amazon
+        # Development Centre ..."), which splits one employer into dozens and
+        # breaks duplicate checks. Store one canonical company; the entity is
+        # kept only inside the stable job id (storage.job_id reads id_company)
+        # so ids already saved do not change.
+        "company": "amazon",
+        "id_company": j.get("company_name") or "Amazon",
         "source_id": str(source_id),
         "title": j.get("title", ""),
         "location": j.get("normalized_location") or j.get("location", ""),

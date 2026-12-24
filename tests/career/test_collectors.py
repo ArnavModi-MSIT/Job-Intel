@@ -38,8 +38,8 @@ class GreenhouseTests(unittest.TestCase):
         import sqlite3
         from backend.core.storage import refresh_collected_description
         conn=sqlite3.connect(":memory:")
-        conn.execute("CREATE TABLE jobs(id TEXT, description TEXT, category TEXT, skills TEXT, experience_years INTEGER, dismissed INTEGER, first_seen INTEGER)")
-        conn.execute("INSERT INTO jobs VALUES('a','old','data','sql',NULL,1,123)")
+        conn.execute("CREATE TABLE jobs(id TEXT, description TEXT, category TEXT, skills TEXT, experience_years INTEGER, dismissed INTEGER, first_seen INTEGER, closing_date TEXT, merge_key TEXT)")
+        conn.execute("INSERT INTO jobs VALUES('a','old','data','sql',NULL,1,123,NULL,NULL)")
         self.assertTrue(refresh_collected_description(conn,'a',{'description':'3 years of experience'}))
         self.assertFalse(refresh_collected_description(conn,'a',{'description':''}))
         self.assertEqual(conn.execute("SELECT dismissed,first_seen,skills,description FROM jobs").fetchone(),(1,123,None,'3 years of experience'))

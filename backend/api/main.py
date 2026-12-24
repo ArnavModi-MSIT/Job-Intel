@@ -32,6 +32,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -66,6 +67,11 @@ async def protect_local_mutations(request: Request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"} and origin and origin not in _LOCAL_ORIGINS:
         return JSONResponse({"detail": "Changes are only allowed from the local Job Intel UI."}, status_code=403)
     return await call_next(request)
+
+
+# Reject requests whose Host header is not local, which blocks DNS-rebinding
+# pages from reaching this API ("testserver" is Starlette's TestClient host).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
 @app.get("/api/runtime")

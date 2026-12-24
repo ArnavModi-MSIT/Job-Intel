@@ -301,7 +301,7 @@ def _detail_priority(title):
     return 2 if EXCLUDE_SENIOR.search(title or "") else 1
 
 
-def fetch_successfactors_rmk(cfg, deadline=None):
+def fetch_successfactors_rmk(cfg, deadline=None, known=None):
     """The "rmk" variant — see module docstring. POSTs a JSON body instead
     of scraping HTML; PAGE_SIZE/pagination semantics are otherwise the
     same shape as fetch_successfactors above (short/empty page = done).
@@ -384,8 +384,13 @@ def fetch_successfactors_rmk(cfg, deadline=None):
         skipped = []
 
         def enrich(job):
+            if known is not None and f"{job['company']}:{job['source_id']}" in known:
+                return job  # description already stored; keep the time budget for blank ones
             if deadline is None or time.monotonic() < deadline:
-                job["description"] = fetch_job_description(host, urlparse(job["url"]).path)
+                path = urlparse(job["url"]).path
+                # One retry: transient detail failures were leaving ~18% of
+                # HCLTech postings permanently without a description.
+                job["description"] = fetch_job_description(host, path) or fetch_job_description(host, path)
             else:
                 skipped.append(job)
             return job
@@ -393,7 +398,7 @@ def fetch_successfactors_rmk(cfg, deadline=None):
         # target-role and entry-capable postings go first and senior-titled
         # ones last. enrich() mutates each job in place; listing order is kept.
         ordered = sorted(jobs, key=lambda job: _detail_priority(job["title"]))
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             list(pool.map(enrich, ordered))
         if skipped:
             # These postings are saved WITHOUT a description; say so instead of
@@ -405,7 +410,7 @@ def fetch_successfactors_rmk(cfg, deadline=None):
     return jobs
 
 
-def collect(configs, deadline=None):
+def collect(configs, deadline=None, known=None):
     if not configs:
         return []
     jobs = []
@@ -415,7 +420,7 @@ def collect(configs, deadline=None):
         futures = {}
         for cfg in configs:
             fn = fetch_successfactors_rmk if cfg.get("variant") == "rmk" else fetch_successfactors
-            futures[pool.submit(fn, cfg, deadline)] = cfg
+            futures[pool.submit(fn, cfg, deadline, known) if fn is fetch_successfactors_rmk else pool.submit(fn, cfg, deadline)] = cfg
         for f in futures:
             cfg = futures[f]
             try:

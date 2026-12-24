@@ -19,6 +19,10 @@ def listings(html):
     if not isinstance(rows,list): raise RuntimeError('PwC listing schema invalid')
     return rows
 
+def end_date(data):
+    """Workday's own posting end date, when the detail response carries one."""
+    return ((data or {}).get('jobPostingInfo') or {}).get('endDate') or ''
+
 def detail(data,sid):
     info=(data or {}).get('jobPostingInfo') or {}
     if info.get('jobReqId') != sid or (info.get('country') or {}).get('descriptor') != 'India': return ''
@@ -42,7 +46,9 @@ def collect(deadline=None):
     def enrich(job):
         if deadline is not None and time.monotonic() >= deadline: return ''
         with requests.Session() as session: data=get_json(session,job['_api'])
-        return detail(data,job['source_id'])
+        text=detail(data,job['source_id'])
+        if text and end_date(data): job['closing_date']=end_date(data)
+        return text
     with ThreadPoolExecutor(max_workers=4) as pool:
         for job,text in zip(jobs,pool.map(enrich,jobs)):
             job.pop('_api'); job['description']=text

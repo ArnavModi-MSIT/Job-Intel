@@ -28,7 +28,9 @@ import backend.config as config
 from backend.core.eligibility import eligibility_evidence
 from backend.core.match_sections import eligibility_checks
 from backend.core.experience import extract_experience_sentences, extract_min_experience, extract_preferred_experience, experience_requirements
-from backend.core.location import is_remote, parse_city, parse_country, is_smartrecruiters_india_location, is_workday_location_placeholder
+from backend.core.closing_date import extract_closing_date, is_expired
+from backend.core.text_clean import clean_title
+from backend.core.location import clean_location, is_remote, parse_city, parse_country, is_smartrecruiters_india_location, is_workday_location_placeholder
 from backend.core.matcher import embed_jobs_incremental, load_embedding_cache, rank_by_resume, save_embedding_cache, compute_job_pool_key, embed_resume, resume_embedding_key
 from backend.core.skills import build_patterns, extract_skills, skill_overlap
 from backend.core.storage import get_custom_skills, init_db
@@ -75,6 +77,42 @@ def connect():
     return conn
 
 
+def _merge_repeats(df):
+    """One row per role advertised under several ids (usually one per city).
+
+    Rows sharing a non-empty merge_key become the newest row, with every
+    location joined and the other ids/links kept in `variants`, so nothing is
+    lost. Nothing is deleted from SQLite."""
+    if "merge_key" not in df:
+        df["merge_key"] = ""
+    df["merge_key"] = df["merge_key"].fillna("")
+    df["variants"] = [[] for _ in range(len(df))]
+    keep, extra = [], {}
+    first_for_key = {}
+    for index, key in zip(df.index, df["merge_key"]):
+        if not key:
+            keep.append(index)
+        elif key in first_for_key:
+            extra.setdefault(first_for_key[key], []).append(index)
+        else:
+            first_for_key[key] = index
+            keep.append(index)
+    for primary, others in extra.items():
+        members = [primary] + others
+        locations = []
+        for member in members:
+            for loc in str(df.at[member, "location"] or "").split(";"):
+                loc = loc.strip()
+                if loc and loc not in locations:
+                    locations.append(loc)
+        df.at[primary, "variants"] = [{"id": df.at[m, "id"], "url": df.at[m, "url"],
+                                       "location": df.at[m, "location"] or ""} for m in members]
+        df.at[primary, "location"] = "; ".join(locations)
+        for flag in ("is_ncr", "is_remote", "is_india"):
+            df.at[primary, flag] = bool(df.loc[members, flag].any())
+    return df.loc[keep].copy()
+
+
 def _load_jobs_df():
     """Read non-dismissed jobs and add fields needed by the React UI."""
     conn = connect()
@@ -102,6 +140,14 @@ def _load_jobs_df():
         "https://www.atlassian.com/company/careers/details/"
         + df.loc[atlassian_ids, "id"].str.removeprefix("atlassian:")
     )
+    # Clean rows saved before storage-time cleanup existed (entities, stray
+    # spaces, bare-city or street-address locations).
+    df["title"] = df["title"].apply(clean_title)
+    df["location"] = df["location"].apply(clean_location)
+    if "closing_date" not in df:
+        df["closing_date"] = None
+    df["closing_date"] = [stored if isinstance(stored, str) and stored else extract_closing_date(desc)
+                          for stored, desc in zip(df["closing_date"], df["description"].fillna(""))]
     df["first_seen"] = pd.to_datetime(df["first_seen"], unit="s")
     df["last_seen"] = pd.to_datetime(df["last_seen"], unit="s")
     df["country"] = df["location"].apply(parse_country)
@@ -116,6 +162,7 @@ def _load_jobs_df():
     df["is_remote"] = df["location"].apply(is_remote)
     df["is_ncr"] = df["location"].fillna("").apply(lambda loc: bool(config.LOCATION.search(loc)))
     df["is_india"] = df["country"].isin(["India", "Unknown"])
+    df = _merge_repeats(df)
     df["skills"] = df["skills"].fillna("")
     df["category"] = df["category"].fillna("")
     df["description"] = df["description"].fillna("")
@@ -278,6 +325,10 @@ def job_list_payload(df):
             "experience_years": float(r.experience_years),
             "preferred_experience_years": float(getattr(r, "preferred_experience_years", -1)),
             "description_available": bool(r.description.strip()),
+            "variants": r.variants if len(r.variants) > 1 else [],
+            "merged_count": max(len(r.variants), 1),
+            "closing_date": r.closing_date if isinstance(r.closing_date, str) and r.closing_date else None,
+            "is_expired": is_expired(r.closing_date if isinstance(r.closing_date, str) else None),
             "first_seen_ms": int(r.first_seen.value // 1000000),
             "first_seen": r.first_seen.strftime("%Y-%m-%d"),
             "last_seen": r.last_seen.strftime("%Y-%m-%d"),

@@ -1,16 +1,24 @@
 """IBM public search: India catalogue and full indexed posting bodies."""
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
 import requests
-from .http_client import post_json
+from .http_client import get_text, post_json
 from .result import CollectionResult
 from .standard import strip_html
 
 ENDPOINT = 'https://www-api.ibm.com/search/api/v2'
 SEARCH_URL = 'https://www.ibm.com/in-en/careers/search?field_keyword_05%5B0%5D=India'
 PAGE_SIZE, MAX_PAGES = 100, 200
+DETAIL_URL = 'https://careers.ibm.com/en_US/careers/JobDetailWidget?jobId={}'
+DETAIL_WORKERS = 6
+# The search index body omits the "Years of Experience" field; the detail
+# widget renders it as <strong>Years of Experience:</strong><br>5&nbsp;-&nbsp;7.
+_EXPERIENCE_RE = re.compile(
+    r'Years\s+of\s+Experience\s*:\s*(?:</strong>)?\s*(?:<br\s*/?>)?\s*'
+    r'(\d+(?:\.\d+)?(?:\s*\+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?(?:\s*\+)?)?)', re.I)
 FIELDS = ['title', 'url', 'body', 'field_keyword_05', 'field_keyword_08',
           'field_keyword_17', 'field_keyword_18', 'field_keyword_19']
 
@@ -56,6 +64,30 @@ def _record(hit):
     text = strip_html(body, max_chars=None) if isinstance(body, str) else ''
     return dict(company='ibm', source_id=ids[0], title=title.strip(), location=location,
                 url=f'https://careers.ibm.com/careers/JobDetail?jobId={ids[0]}', description=text)
+
+
+def _detail_experience(session, job_id):
+    """Years-of-experience text from the posting's detail widget, or ''."""
+    html = get_text(session, DETAIL_URL.format(job_id))
+    match = _EXPERIENCE_RE.search(html.replace('&nbsp;', ' ').replace('\xa0', ' '))
+    return re.sub(r'\s+', ' ', match.group(1)).strip() if match else ''
+
+
+def _add_experience(session, jobs, deadline, errors):
+    def one(job):
+        if deadline is not None and time.monotonic() >= deadline:
+            return job, None, 'deadline reached'
+        try:
+            return job, _detail_experience(session, job['source_id']), None
+        except Exception as exc:  # one bad detail page must not drop the catalogue
+            return job, None, f"experience fetch failed for {job['source_id']}: {exc}"
+    todo = [j for j in jobs if not re.search(r'years\s+of\s+experience', j['description'], re.I)]
+    with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
+        for job, years, error in pool.map(one, todo):
+            if error:
+                errors.append(error)
+            elif years:
+                job['description'] = f"{job['description']}\nYears of Experience: {years}".strip()
 
 
 def collect(deadline=None):
@@ -108,6 +140,7 @@ def collect(deadline=None):
             time.sleep(0.2)
         else:
             errors.append('page limit reached')
+        _add_experience(session, jobs, deadline, errors)
     if total is not None and len(seen) != total:
         errors.append(f'received {len(seen)} unique postings of {total}')
     if errors and not jobs:

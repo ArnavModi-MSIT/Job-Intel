@@ -68,7 +68,8 @@ def _request(session, method, url, parse, retries=DEFAULT_RETRIES, backoff=DEFAU
             r = session.request(method, url, timeout=timeout, **kwargs)
             if r.status_code == 429:
                 retry_after = r.headers.get("Retry-After")
-                wait = float(retry_after) if retry_after else backoff[min(attempt, len(backoff) - 1)]
+                wait = retry_after_delay(retry_after, backoff[min(attempt, len(backoff) - 1)])
+                last_err = requests.HTTPError("429 rate limited")
                 time.sleep(min(wait, MAX_RETRY_AFTER_WAIT))
                 continue
             if r.status_code >= 500:
@@ -86,6 +87,11 @@ def _request(session, method, url, parse, retries=DEFAULT_RETRIES, backoff=DEFAU
         except (requests.RequestException, ValueError) as e:
             # ValueError covers a malformed JSON body for the json variant;
             # harmless (never raised) for the text one.
+            if isinstance(e, ValueError) and not isinstance(e, requests.RequestException):
+                # A 200 that is not JSON (HTML shell, WAF challenge) otherwise
+                # surfaces only as "response unavailable or invalid".
+                log.warning("non-parseable response HTTP %s %s %s: %r", r.status_code, method, url,
+                            (r.text or "")[:200])
             last_err = e
         if attempt < retries - 1:
             time.sleep(backoff[min(attempt, len(backoff) - 1)])

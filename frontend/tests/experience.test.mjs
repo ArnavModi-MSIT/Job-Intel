@@ -59,3 +59,15 @@ test('career export mode exposes the adjustable limit and bulk remove control', 
 test('zero matching jobs leaves a visible disabled remove control', () => {
   assert.match(sidebar(0), /<button[^>]*disabled=""[^>]*>Remove 0 asking for more than 1 year/);
 });
+
+test('unknown experience is kept unless the title is senior, and forms its own group', async () => {
+  const { isExperienceUnknown, inExperienceGroup } = await loadSource('../src/experience.ts');
+  assert.equal(exceedsExperienceLimit({ experience_years: -1, is_senior: false }, 1), false);
+  assert.equal(exceedsExperienceLimit({ experience_years: -1, is_senior: true }, 1), true);
+  assert.equal(isExperienceUnknown({ experience_years: -1 }), true);
+  assert.equal(isExperienceUnknown({ experience_years: 0 }), false);
+  assert.equal(inExperienceGroup({ experience_years: -1 }, 'unknown'), true);
+  assert.equal(inExperienceGroup({ experience_years: -1 }, 'known'), false);
+  assert.equal(inExperienceGroup({ experience_years: 2 }, 'known'), true);
+  assert.equal(inExperienceGroup({ experience_years: 2 }, 'all'), true);
+});

@@ -53,8 +53,8 @@ _LOCAL_WINDOW = 40  # tighter window around each NUMBER match itself, used
 # to classify that specific number as required/preferred/unspecified
 
 _YEAR_NUM_RE = re.compile(
-    r"(?<![\d.])(\d+(?:\.\d+)?)\s*\+?\s*"
-    r"(?:(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*\+?)?\s*(?:years?|yrs?)\b", re.I
+    r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:\+|\bplus\b)?\s*"
+    r"(?:(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*(?:\+|\bplus\b)?)?\s*(?:years?|yrs?)\b", re.I
 )
 
 
@@ -354,6 +354,36 @@ def extract_title_experience(title):
     return _strongest_requirement(values, title)
 
 
+_FALLBACK_BEFORE_RE = re.compile(
+    r"\b(?:over|more than|last|past|within|every|each|next|within the)\s*$|\b(?:age|aged)\b[^.\n]{0,15}$", re.I)
+_FALLBACK_AFTER_RE = re.compile(
+    r"\s*(?:of\s+(?:age|history|legacy|service|heritage|excellence|innovation)|in\s+business|old\b|ago\b|"
+    r"and\s+counting|warranty|contract|duration|degree|course|program|tenure\s+with\s+us|since\b|"
+    r"lock-?in|bond|notice|cycle|term\b|validity|valid\b)", re.I)
+
+
+def _fallback_years(text):
+    """Last resort: a bare "N+ years" / "N-M years" / "N years" anywhere in the
+    text, used only when every section-aware rule found nothing. Skips company
+    history ("over 100 years"), durations, and clauses tagged preferred. Takes
+    the lowest explicit figure, like a range's lower endpoint."""
+    values = []
+    for match in _YEAR_NUM_RE.finditer(text):
+        value = _year_value(match.group(1))
+        if not 0 <= value <= 40:
+            continue
+        before = text[max(0, match.start() - 30):match.start()]
+        after = text[match.end():match.end() + 40]
+        if _FALLBACK_BEFORE_RE.search(before) or _FALLBACK_AFTER_RE.match(after):
+            continue
+        clause = re.split(r"[.!?\n]", text[max(0, match.start() - 80):match.end() + 80])
+        local = " ".join(part for part in clause if _YEAR_NUM_RE.search(part))
+        if _PREFERRED_SIGNAL_RE.search(local) and not _REQUIRED_SIGNAL_RE.search(local):
+            continue
+        values.append(value)
+    return min(values) if values else None
+
+
 @lru_cache(maxsize=16384)
 def experience_requirements(description, title=""):
     """Combine description requirements with numeric title evidence separately."""
@@ -386,6 +416,8 @@ def experience_requirements(description, title=""):
                 preferred = max(preferred, value) if preferred is not None else value
             else:
                 required = max(required, value) if required is not None else value
+    if required is None and preferred is None and title_years is None:
+        required = _fallback_years(text)
     if title_years is not None:
         if _PREFERRED_SIGNAL_RE.search(title or ""):
             preferred = max(preferred, title_years) if preferred is not None else title_years

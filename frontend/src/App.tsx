@@ -1,5 +1,5 @@
 import CareerExportPanel from "./components/CareerExportPanel";
-import { exceedsExperienceLimit } from "./experience";
+import { exceedsExperienceLimit, inExperienceGroup, isExperienceUnknown } from "./experience";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import JobCard from "./components/JobCard";
@@ -126,12 +126,12 @@ export default function App() {
         if (!hit) return false;
       }
 
+      if (!inExperienceGroup(j, filters.experienceGroup)) return false;
       if (
         filters.hideHighExperience &&
         exceedsExperienceLimit(j, filters.maxExperienceYears)
       ) {
-        // Unknown (-1) is deliberately kept — "couldn't determine" is not
-        // evidence a job needs too much experience.
+        // Unknown (-1) is kept unless the title is senior-level.
         return false;
       }
       if (resume.loaded && j.match_pct !== null && j.match_pct < MIN_MATCH) {
@@ -140,9 +140,12 @@ export default function App() {
       return true;
     });
 
+    // Postings with a known requirement come first; unknown ones form a group after them.
+    const unknownLast = (a: Job, b: Job) =>
+      Number(isExperienceUnknown(a)) - Number(isExperienceUnknown(b));
     out = resume.loaded
-      ? out.sort((a, b) => (b.match_pct ?? 0) - (a.match_pct ?? 0))
-      : out.sort((a, b) => b.first_seen.localeCompare(a.first_seen));
+      ? out.sort((a, b) => unknownLast(a, b) || (b.match_pct ?? 0) - (a.match_pct ?? 0))
+      : out.sort((a, b) => unknownLast(a, b) || b.first_seen.localeCompare(a.first_seen));
     return out;
   }, [jobs, filters, resume.loaded, onlyNew, visitBaseline, studentOnly, showClosed, hideExported, search]);
 

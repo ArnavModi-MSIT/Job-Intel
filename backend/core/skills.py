@@ -62,6 +62,19 @@ SKILLS = [
     "penetration testing", "vulnerability assessment", "endpoint security",
     "network security", "cybersecurity", "ids/ips",
     "fortinet", "palo alto", "sonicwall",
+    # Languages, frameworks and tooling common in the postings this project
+    # collects; about 60% of sampled jobs matched none of the list above.
+    "scala", "kotlin", "swift", "php", "ruby", "golang", "rust", ".net", "asp.net",
+    "spring boot", "hibernate", "microservices", "html", "css", "angular",
+    "vue", "next.js", "android", "ios", "flutter", "jenkins", "ansible", "selenium",
+    "junit", "cypress", "jira", "elasticsearch", "oracle", "sql server", "cassandra",
+    "dynamodb", "rabbitmq", "devops", "mlops", "data structures", "algorithms",
+    "system design", "sas", "stata", "alteryx", "qlik", "informatica", "talend",
+    "sap", "salesforce", "servicenow", "mainframe", "cobol", "embedded",
+    "rtos", "verilog", "vhdl", "autocad", "solidworks", "matlab", "labview",
+    "kyc", "aml", "financial modeling", "financial modelling", "risk management",
+    "derivatives", "reconciliation", "accounting", "gst", "seo", "google analytics",
+    "crm", "b2b sales", "lead generation", "stakeholder management", "project management",
 ]
 
 def build_patterns(extra_skills=None):

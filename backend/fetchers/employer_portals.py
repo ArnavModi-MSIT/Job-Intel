@@ -68,6 +68,9 @@ def fetch_darwinbox(cfg, deadline=None):
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             "Accept": "application/json, text/plain, */*", "Referer": careers + "/allJobs"})
+        # Warm the session (cookies) the way a browser does; some tenants 403
+        # a cold POST. Failure here is non-fatal.
+        get_text(session, careers + "/allJobs")
         for page in range(1, 501):
             if _expired(deadline):
                 errors.append("listing deadline reached"); break

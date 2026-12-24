@@ -252,9 +252,22 @@ export default function Sidebar({
               <option key={years} value={years}>{years === 0 ? "Fresher / 0 years" : `Up to ${years} year${years === 1 ? "" : "s"}`}</option>
             ))}
           </select>
+          <label htmlFor="experience-group" className="block text-xs font-medium text-gray-600 mb-1">
+            Experience requirement
+          </label>
+          <select
+            id="experience-group"
+            value={filters.experienceGroup ?? "all"}
+            onChange={(e) => onFilterChange({ experienceGroup: e.target.value as "all" | "known" | "unknown" })}
+            className="w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm mb-2"
+          >
+            <option value="all">Known first, unknown after</option>
+            <option value="known">Known requirement only</option>
+            <option value="unknown">Unknown requirement only</option>
+          </select>
           <Check
             label={`Hide roles asking for more than ${filters.maxExperienceYears} year${filters.maxExperienceYears === 1 ? "" : "s"}`}
-            hint="Checks required or preferred minimum experience. Unknown requirements are kept. Hiding does not remove jobs."
+            hint="Checks required or preferred minimum experience. Unknown requirements are kept unless the title is senior-level (Senior, Lead, Manager). Hiding does not remove jobs."
             checked={filters.hideHighExperience}
             onChange={(v) => onFilterChange({ hideHighExperience: v })}
           />

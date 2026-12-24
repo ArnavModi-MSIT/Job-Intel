@@ -12,7 +12,7 @@ PATH = "/go/Deloitte-India/718244/"
 CFG = {"company": "deloitte", "host": HOST}
 
 
-def collect(deadline=None):
+def collect(deadline=None, known=None):
     jobs, seen, errors = [], set(), []
     total = None
     for page in range(sf.MAX_PAGES):
@@ -50,12 +50,14 @@ def collect(deadline=None):
 
     def detail(job):
         href = job.pop("_href", "")
+        if known is not None and f"{job['company']}:{job['source_id']}" in known:
+            return True  # description already stored; spend the time budget on the blank ones
         if deadline is not None and time.monotonic() >= deadline:
             return False
         job["description"] = sf.fetch_job_description(HOST, href)
         return bool(job["description"])
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         missing = sum(not ok for ok in pool.map(detail, jobs))
     if missing:
         errors.append(f"{missing} descriptions unavailable or deadline reached")
