@@ -43,7 +43,7 @@ class PlatformTests(unittest.TestCase):
         with sqlite3.connect(self.db) as conn:
             conn.executemany("""INSERT INTO jobs(id,company,title,location,url,description,source,first_seen,last_seen,skills)
                 VALUES(?,?,?,?,?,?,?,?,?,?)""", [(jid, "fixture", f"Data Intern {jid}", "Delhi, India",
-                    "https://example.com/jobs/" + jid, description, source, 1000 + index, 1000 + index, "sql,python") for index, jid in enumerate(ids)])
+                    "https://example.com/jobs/" + jid, description, source, 1000 + index, int(time.time()), "sql,python") for index, jid in enumerate(ids)])
         data.invalidate_jobs()
         return ids
 

@@ -125,11 +125,13 @@ def init_db(conn):
     _add_column_if_missing(conn, "ALTER TABLE jobs ADD COLUMN closing_date TEXT")
     # Same role advertised under several ids (one per city): rows sharing a
     # non-empty merge_key are shown as one posting with all locations.
+    had_merge_key = any(row[1] == "merge_key" for row in conn.execute("PRAGMA table_info(jobs)"))
     _add_column_if_missing(conn, "ALTER TABLE jobs ADD COLUMN merge_key TEXT")
-    pending = conn.execute("SELECT id, company, title, description FROM jobs WHERE merge_key IS NULL").fetchall()
-    if pending:
+    if not had_merge_key:
+        # One-time backfill when the column is created; rows that can never merge stay NULL.
         conn.executemany("UPDATE jobs SET merge_key = ? WHERE id = ?",
-                         [(merge_key(c, t, d), i) for i, c, t, d in pending])
+                         [(merge_key(c, t, d) or None, i) for i, c, t, d in
+                          conn.execute("SELECT id, company, title, description FROM jobs").fetchall()])
     conn.execute("""CREATE TABLE IF NOT EXISTS company_runs (
         run_id INTEGER, timestamp INTEGER, company TEXT, platform TEXT,
         status TEXT, fetched INTEGER, india_or_unknown INTEGER,
@@ -222,7 +224,7 @@ def save_job(conn, jid, job, source):
          job.get("description") or "", source, 0, observed_at, observed_at,
          "open", observed_at, "Observed in source feed; verify before applying.",
          parse_date(job.get("closing_date")) or extract_closing_date(job.get("description")),
-         merge_key(job["company"], job["title"], job.get("description"))),
+         merge_key(job["company"], job["title"], job.get("description")) or None),
     )
 
 
@@ -611,7 +613,7 @@ def refresh_collected_description(conn, jid, job):
                merge_key = ?
            WHERE id = ? AND COALESCE(description, '') != ?""",
         (description, parse_date(job.get("closing_date")) or extract_closing_date(description),
-         merge_key(job.get("company"), job.get("title"), description), jid, description),
+         merge_key(job.get("company"), job.get("title"), description) or None, jid, description),
     )
     return cur.rowcount > 0
 

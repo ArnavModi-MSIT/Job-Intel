@@ -355,7 +355,7 @@ def extract_title_experience(title):
 
 
 _FALLBACK_BEFORE_RE = re.compile(
-    r"\b(?:over|more than|last|past|within|every|each|next|within the)\s*$|\b(?:age|aged)\b[^.\n]{0,15}$", re.I)
+    r"\b(?:over|more than|last|past|within|every|each|next|within the)\s*$|\b(?:age|aged)\b[^.\n]{0,15}$|\b(?:contract|degree|duration|course|programme?|tenure|term|warranty|bond|notice)\s*:?\s*$", re.I)
 _FALLBACK_AFTER_RE = re.compile(
     r"\s*(?:of\s+(?:age|history|legacy|service|heritage|excellence|innovation)|in\s+business|old\b|ago\b|"
     r"and\s+counting|warranty|contract|duration|degree|course|program|tenure\s+with\s+us|since\b|"

@@ -97,7 +97,8 @@ def remove_export(conn, batch_id):
             WHERE e.batch_id=? AND j.dismissed=0 AND j.source NOT GLOB 'reader_*' ORDER BY e.ordinal""", (batch_id,))]
         # Postings merged into an exported row go with it, so they do not reappear as repeats.
         from backend.core.storage import with_merged_siblings
-        ids = [i for i in with_merged_siblings(conn, ids) if conn.execute(
+        extra = sorted(with_merged_siblings(conn, ids) - set(ids))  # keep the exported order first
+        ids = ids + [i for i in extra if conn.execute(
             "SELECT 1 FROM jobs WHERE id=? AND dismissed=0 AND source NOT GLOB 'reader_*'", (i,)).fetchone()]
         conn.executemany("UPDATE jobs SET dismissed=1 WHERE id=?", [(jid,) for jid in ids])
         conn.execute("UPDATE career_exports SET removed_at=COALESCE(removed_at,?) WHERE batch_id=?", (int(time.time()), batch_id))
