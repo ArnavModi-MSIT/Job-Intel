@@ -27,26 +27,25 @@ def _url(value, listing=False):
 
 def _list(html):
     soup = BeautifulSoup(html, 'html.parser')
-    containers = soup.select('.career-list__openings')
-    if not containers:
+    # Current layout (Tailwind redesign): each opening is a.opening-row.
+    anchors = soup.select('a.opening-row[href]')
+    if not anchors:
         raise ValueError('JTG careers listing layout unavailable')
     jobs, errors = {}, []
-    for container in containers:
-        for anchor in container.select('a[href]'):
-            try:
-                url = _url(anchor['href'])
-            except ValueError:
-                if 'career-list__opening' in anchor.get('class', []):
-                    errors.append('invalid opening URL')
-                continue
-            title_node = anchor.select_one('p')
-            title = title_node.get_text(' ', strip=True) if title_node else re.sub(r'\s+Apply$', '', anchor.get_text(' ', strip=True))
-            if url in jobs:
-                continue
-            if not title or title.strip().lower() in {'apply', 'apply now', 'view job'}:
-                errors.append('opening title unavailable')
-                continue
-            jobs.setdefault(url, title)
+    for anchor in anchors:
+        try:
+            url = _url(anchor['href'])
+        except ValueError:
+            errors.append('invalid opening URL')
+            continue
+        title_node = anchor.select_one('span')
+        title = title_node.get_text(' ', strip=True) if title_node else re.sub(r'\s+Apply$', '', anchor.get_text(' ', strip=True))
+        if url in jobs:
+            continue
+        if not title or title.strip().lower() in {'apply', 'apply now', 'view job'}:
+            errors.append('opening title unavailable')
+            continue
+        jobs.setdefault(url, title)
     next_link = soup.select_one('.pagination a[rel="next"], a.next.page-numbers')
     next_url = _url(next_link['href'], listing=True) if next_link and next_link.get('href') else None
     return jobs, next_url, errors
@@ -56,30 +55,28 @@ def _detail(html, url):
     soup = BeautifulSoup(html, 'html.parser')
     canonical = soup.select_one('link[rel="canonical"][href]')
     if canonical and _url(canonical['href']) != url:
-        raise ValueError('JTG detail canonical points to a different posting')
-    section = soup.select_one('main .career-list')
-    title = section.select_one('.career-list__title') if section else None
-    bodies = section.select('.career-list__content, .career-list__openings') if section else []
-    if not title or not title.get_text(' ', strip=True) or not bodies:
+        raise ValueError('JTG detail canonical URL mismatch')
+    main = soup.select_one('main')
+    title = main.select_one('h1') if main else None
+    sections = main.select('section[aria-label]') if main else []
+    if not title or not title.get_text(' ', strip=True) or not sections:
         raise ValueError('JTG detail title/description layout unavailable')
-    # The list already exposes this identity, so a failed detail and its later
-    # successful refresh use the same ID rather than creating two saved jobs.
     source_id = url.rstrip('/').rsplit('/', 1)[-1]
     texts, location = [], ''
-    for body in bodies:
-        for node in body.select('form, input, textarea, button, script, style, a.btn, #apply-now, #apply-now-clone'):
+    for dl in main.select('dl'):
+        for dt in dl.select('dt'):
+            label = dt.get_text(' ', strip=True).rstrip(': ').strip()
+            dd = dt.find_next('dd') if dt.parent is None else (dt.parent.select_one('dd') or dt.find_next('dd'))
+            value = dd.get_text(' ', strip=True).replace('\xa0', ' ') if dd else ''
+            if not value:
+                continue
+            if re.fullmatch(r'(?:work\s+|job\s+)?locations?', label, re.I):
+                location = value
+            texts.append(f'{label}: {value}')
+    for section in sections:
+        for node in section.select('form, input, textarea, button, script, style, a.btn'):
             node.decompose()
-        for node in body.select('p, li'):
-            line = node.get_text(' ', strip=True).replace('\xa0', ' ')
-            match = re.match(r'^(?:(?:work|job)\s+)?locations?\s*:\s*(.*)', line, re.I)
-            if match:
-                location = match.group(1).strip()
-                if not location:
-                    adjacent = node.find_next_sibling('p')
-                    value = adjacent.get_text(' ', strip=True) if adjacent else ''
-                    if value and not re.match(r'^[\w ]+:', value):
-                        location = value.lstrip('•· \xa0\t')
-        text = strip_html(str(body), max_chars=None)
+        text = strip_html(str(section), max_chars=None)
         if text:
             texts.append(text)
     description = '\n\n'.join(texts)
