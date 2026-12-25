@@ -27,7 +27,9 @@ def _url(value, listing=False):
 
 def _list(html):
     soup = BeautifulSoup(html, 'html.parser')
-    containers = soup.select('.career-list__openings')
+    # Current layout (Tailwind redesign, Dec 2026): each opening is a.opening-row.
+    # The previous WordPress layout (.career-list__openings) is still accepted.
+    containers = soup.select('.career-list__openings') or ([soup] if soup.select_one('a.opening-row') else [])
     if not containers:
         raise ValueError('JTG careers listing layout unavailable')
     jobs, errors = {}, []
@@ -36,10 +38,10 @@ def _list(html):
             try:
                 url = _url(anchor['href'])
             except ValueError:
-                if 'career-list__opening' in anchor.get('class', []):
+                if {'career-list__opening', 'opening-row'} & set(anchor.get('class', [])):
                     errors.append('invalid opening URL')
                 continue
-            title_node = anchor.select_one('p')
+            title_node = anchor.select_one('p') or (anchor.select_one('span') if 'opening-row' in anchor.get('class', []) else None)
             title = title_node.get_text(' ', strip=True) if title_node else re.sub(r'\s+Apply$', '', anchor.get_text(' ', strip=True))
             if url in jobs:
                 continue
@@ -52,12 +54,48 @@ def _list(html):
     return jobs, next_url, errors
 
 
+def _india(location):
+    if (parse_country(location) == 'Unknown' and re.search(r'\b(gurgaon|gurugram|noida|bengaluru|bangalore|hyderabad|chennai|pune|new delhi|mumbai)\b', location, re.I)):
+        return location + ', India'
+    return location
+
+
+def _detail_v2(soup, url):
+    """Tailwind layout: <h1>, <dl> of Experience/Work Location/Qualifications, <section aria-label> bodies."""
+    main = soup.select_one('main')
+    title = main.select_one('h1')
+    source_id = url.rstrip('/').rsplit('/', 1)[-1]
+    texts, location = [], ''
+    for dt in main.select('dl dt'):
+        label = dt.get_text(' ', strip=True).rstrip(': ').strip()
+        dd = dt.parent.select_one('dd') if dt.parent and dt.parent.name == 'div' else dt.find_next_sibling('dd')
+        value = dd.get_text(' ', strip=True).replace('\xa0', ' ') if dd else ''
+        if not value:
+            continue
+        if re.fullmatch(r'(?:work\s+|job\s+)?locations?', label, re.I):
+            location = value
+        texts.append(f'{label}: {value}')
+    for section in main.select('section[aria-label]'):
+        for node in section.select('form, input, textarea, button, script, style, a.btn'):
+            node.decompose()
+        text = strip_html(str(section), max_chars=None)
+        if text:
+            texts.append(text)
+    description = '\n\n'.join(texts)
+    if not description:
+        raise ValueError('JTG full description unavailable')
+    return dict(company='joshtechnologygroup', source_id=source_id, title=title.get_text(' ', strip=True),
+                location=_india(location) or 'Unknown', url=url, description=description)
+
+
 def _detail(html, url):
     soup = BeautifulSoup(html, 'html.parser')
     canonical = soup.select_one('link[rel="canonical"][href]')
     if canonical and _url(canonical['href']) != url:
         raise ValueError('JTG detail canonical points to a different posting')
     section = soup.select_one('main .career-list')
+    if section is None and soup.select_one('main h1') and soup.select('main section[aria-label]'):
+        return _detail_v2(soup, url)
     title = section.select_one('.career-list__title') if section else None
     bodies = section.select('.career-list__content, .career-list__openings') if section else []
     if not title or not title.get_text(' ', strip=True) or not bodies:

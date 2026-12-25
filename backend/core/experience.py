@@ -53,7 +53,7 @@ _LOCAL_WINDOW = 40  # tighter window around each NUMBER match itself, used
 # to classify that specific number as required/preferred/unspecified
 
 _YEAR_NUM_RE = re.compile(
-    r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:\+|\bplus\b)?\s*"
+    r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*(?:\+|\bplus\b)?\s*"
     r"(?:(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*(?:\+|\bplus\b)?)?\s*(?:years?|yrs?)\b", re.I
 )
 
@@ -199,12 +199,44 @@ _LABELLED_YEARS_RE = re.compile(
     r"(?!\s*(?:years?|yrs?|months?)\b)(?![\d.])", re.I)
 
 
+MAX_REQUIRED_YEARS = 40  # nobody asks for more; larger counts are company history or lost dashes
+_HISTORY_LEAD_RE = re.compile(
+    r"\bfor\s+(?:well\s+)?(?:over|more\s+than|nearly|almost)\s*$", re.I)
+_LONG_LEAD_RE = re.compile(r"\b(?:over|more\s+than|nearly|almost)\s*$", re.I)
+_COMPANY_WORDS_RE = re.compile(
+    r"\b(?:founded|company|clients|customers|employees|partners|organi[sz]ations|lenders?|"
+    r"worldwide|globally|commerce|leader\s+in|chipmakers)\b", re.I)
+
+
+def _drop_company_history(text):
+    """Remove year counts that describe the employer or an age limit, not the job:
+    "For over 50 years, organizations have trusted SAP", "more than 135 years of
+    financial experience and over 24,000 partners", "below 25 years of age"."""
+    def keep(match):
+        value = _year_value(match.group(1))
+        before = text[max(0, match.start() - 160):match.start()]
+        after = text[match.end():match.end() + 160]
+        if re.match(r"\s*(?:of\s+age|old)\b", after, re.I):
+            return " "
+        if value >= MAX_REQUIRED_YEARS and (value > MAX_REQUIRED_YEARS or _LONG_LEAD_RE.search(before)):
+            return " "
+        if value >= 10 and _HISTORY_LEAD_RE.search(before):
+            return " "
+        if value >= 20 and _LONG_LEAD_RE.search(before):
+            sentence = re.split(r"[.!?\n]", before)[-1] + " " + re.split(r"[.!?\n]", after)[0]
+            if _COMPANY_WORDS_RE.search(sentence):
+                return " "
+        return match.group()
+    return _YEAR_NUM_RE.sub(keep, text)
+
+
 def _plain_experience_text(text):
     # Non-breaking spaces ("Experience :&nbsp;0 Years") must act as plain spaces.
     text = unescape(text or "").replace("\xa0", " ")
     text = re.sub(r"</?(?:p|div|li|h[1-6]|br)\b[^>]*>", "\n", text, flags=re.I)
     text = re.sub(r"<[^>]+>", " ", text)
-    return _LABELLED_YEARS_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3).strip()} years", text)
+    text = _LABELLED_YEARS_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3).strip()} years", text)
+    return _drop_company_history(text)
 
 
 def _preferred_section(name, previous):

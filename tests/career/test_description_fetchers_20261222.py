@@ -49,7 +49,7 @@ class DescriptionFetcherTests(unittest.TestCase):
 
     def test_indiamart_description_merge(self):
         with patch.object(indiamart.requests, "get", return_value=response(payload={"positions": [{"id": "a", "description": "<p>Sell</p>"}]})):
-            self.assertEqual(indiamart._position_descriptions("indiamart"), {"a": "Sell"})
+            self.assertEqual(indiamart._position_descriptions("indiamart", {"a"}), {"a": "Sell"})
 
 
 class CleanupTests(unittest.TestCase):

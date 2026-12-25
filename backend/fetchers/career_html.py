@@ -176,7 +176,9 @@ def collect_maq(deadline=None):
     return CollectionResult(jobs, status='partial' if errors else 'ok', error='Missing descriptions: '+','.join(errors) if errors else '')
 
 
-def collect_micron(deadline=None):
+def collect_micron(deadline=None, known=None):
+    """known: saved ids that already have a description; those need no detail request.
+    Micron answers bursts of detail requests with HTTP 405, so only fetch what is missing."""
     from .eightfold import _parse_position
     cfg = dict(company='micron', host='careers.micron.com', domain='micron.com')
     jobs, seen, errors, total = [], set(), [], None
@@ -201,12 +203,16 @@ def collect_micron(deadline=None):
         else: errors.append('page limit reached')
     if total is None or len(jobs) != total: errors.append(f'received {len(jobs)} of {total} listings')
     jobs = [job for job in jobs if parse_country(job['location']) == 'India']
+    pending = []
+    for job in jobs:
+        if f"micron:{job['source_id']}" in (known or {}): job['_description_known'] = True
+        else: pending.append(job)
     def enrich(job):
         if deadline is not None and time.monotonic() >= deadline: return ''
         with requests.Session() as session: html = get_text(session, job['url'])
         return job_description(html) if html else ''
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for job, desc in zip(jobs, pool.map(enrich, jobs)):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for job, desc in zip(pending, pool.map(enrich, pending)):
             job['description'] = desc
             if not desc: errors.append('description unavailable: '+job['source_id'])
     if errors and not jobs: raise RuntimeError('; '.join(errors[:3]))

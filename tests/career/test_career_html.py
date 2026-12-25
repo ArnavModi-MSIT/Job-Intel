@@ -77,6 +77,15 @@ class CareerHTMLTests(unittest.TestCase):
         with patch.object(c, 'get_json', return_value=None):
             with self.assertRaises(RuntimeError): c.collect_micron()
 
+    def test_micron_known_descriptions_are_not_requested_again(self):
+        rows = [dict(id=i, name='Engineer', locations=['Hyderabad, India'], positionUrl=f'/careers/job/{i}') for i in (1, 2)]
+        with patch.object(c, 'get_json', return_value={'data': {'positions': rows, 'count': 2}}), patch.object(c, 'get_text', return_value='<html>') as detail, patch.object(c, 'job_description', return_value='Full text'):
+            jobs = c.collect_micron(known={'micron:1': 'Hyderabad, India'})
+        self.assertEqual(detail.call_count, 1)
+        self.assertEqual(jobs.status, 'ok')
+        self.assertTrue(jobs[0]['_description_known'])
+        self.assertEqual(jobs[1]['description'], 'Full text')
+
     def test_sap_flight_payload_reads_country_filtered_count(self):
         payload = '1:["$",null,{"jobs":[{"id":"1","locations":"Bangalore, India"}],"totalJobs":1}]'
         html = '<script>self.__next_f.push('+json.dumps([1,payload])+')</script>'

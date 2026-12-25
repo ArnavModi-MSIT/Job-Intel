@@ -56,6 +56,8 @@ DISPLAY_NAMES = {
     "fidelity": "Fidelity International",
     "zs": "ZS Associates",
     "thoughtworks": "Thoughtworks",
+    "abnormalsecurity": "Abnormal AI",
+    "coursera": "Coursera",
     "zeta": "Zeta",
     "fractal": "Fractal Analytics",
     "Freshworks": "Freshworks",

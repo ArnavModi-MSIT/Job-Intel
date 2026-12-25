@@ -19,7 +19,7 @@ GREENHOUSE = [
     "gravitonresearchcapital",  # Board linked by Graviton careers. 
     "airbnb",  # Official India careers page IDs match this public board. 
     # Postman uses WORKDAY_INDIA; PhonePe uses SmartRecruiters.
-    "groww", "razorpaysoftwareprivatelimited", "thoughtworks",
+    "groww", "razorpaysoftwareprivatelimited",
     # Added after cross-referencing santifer/career-ops's company list against
     # real India presence (verified via web search + debug/check_slugs.py —
     # see chat history). Confirmed real India offices for both:
@@ -237,7 +237,7 @@ WORKDAY = [
     # volume, same "broad India, not NCR-exclusive" precedent as
     # NVIDIA/Intel/Samsung/Walmart above. Server-side scoped via
     # applied_facets since the facet reliably works here, unlike those.
-    {"company": "visa", "tenant": "visa", "wd_server": "wd5", "site": "Visa",
+    {"company": "visa", "tenant": "visa", "wd_server": "wd5", "site": "Visa", "fetch_details": True,
      "applied_facets": {"locationCountry": ["c4f78be1a8f14da0ab49ce1162348a5e"]}},
     # Cisco — fingerprinted from the user's own careers.cisco.com URL
     # (a Phenom People-built front-end, same shape as the Adobe case
@@ -336,7 +336,6 @@ SMARTRECRUITERS = [
     {"company_id": "Netradyne"},
     {"company_id": "PHONEPELIMITED"},
     {"company_id": "Freshworks"},
-    {"company_id": "servicenow"},
     {"company_id": "BoschGroup"},
 ]
 
@@ -623,6 +622,8 @@ _register_1119(globals())
 
 # Retained for documentation; these sources are not registered collectors.
 DISABLED_CAREER_SOURCES = {
+    "thoughtworks": {"name": "Thoughtworks", "url": "https://www.thoughtworks.com/careers/jobs", "reason": "Removed 24 December 2026: its Greenhouse board returns HTTP 404. The company site now lists its own jobs, one of them in India when checked."},
+    "coursera": {"name": "Coursera", "url": "https://careers.coursera.com/", "reason": "Removed 24 December 2026: its Greenhouse board returns HTTP 404. The new careers site is behind AWS WAF and reCAPTCHA."},
     "hrt": {"name": "Hudson River Trading", "url": "https://www.hudsonrivertrading.com/careers/?locations=mumbai%2C", "reason": "Disabled 27 October 2026: HTTP 403 access challenge."},
     "qualcomm": {"name": "Qualcomm", "url": "https://careers.qualcomm.com/careers?location=India", "reason": "Disabled 8 November 2026: HTTP 405 from AWS WAF human verification (CAPTCHA) on /api/pcsx/search; covers the main India feed and the Intern-only qualcomm_students collector."},
     "exl": {"name": "EXL", "url": "https://fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2/jobs", "reason": "Removed 19 November 2026: the stored postings are mostly operations, credit-control and non-technical roles with little fit for data, analytics or software entry roles."},

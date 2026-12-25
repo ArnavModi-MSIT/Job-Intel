@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 from job_intel.paths import ROOT
 from .result import CollectionResult
@@ -130,6 +130,11 @@ def _listing(source):
                 url=f'https://careers.infoedge.com/infoedge/jobview/{quote(slug, safe="-")}?id={sid}', description='')
 
 
+def _slug(url):
+    """The posting's jobUrl, as the careers page sends it."""
+    return unquote(urlsplit(url).path.rsplit('/', 1)[-1])
+
+
 def _description(detail, sid):
     if not isinstance(detail, dict) or _identity(detail) != sid:
         raise ValueError('Info Edge detail redirected to another posting')
@@ -211,7 +216,7 @@ def collect(deadline=None):
                 errors.append('detail deadline reached')
                 break
             try:
-                job['description'] = _description(transport.request('detail', id=job['source_id']), job['source_id'])
+                job['description'] = _description(transport.request('detail', id=job['source_id'], slug=_slug(job['url'])), job['source_id'])
                 failures = 0
             except ValueError as exc:
                 # An incomplete posting is not evidence that the endpoint is down.

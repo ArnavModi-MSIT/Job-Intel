@@ -59,7 +59,10 @@ def _description(data, job):
     return text
 
 
-def collect(deadline=None):
+def collect(deadline=None, known=None):
+    """known: saved ids that already have a description; those need no detail request.
+    HSBC answers rapid repeat detail requests with HTTP 405, so only fetch what is missing."""
+    known = known or {}
     jobs, errors, seen = [], [], set()
     total, offset = None, 0
     with requests.Session() as session:
@@ -96,6 +99,9 @@ def collect(deadline=None):
         if errors and not jobs:
             raise RuntimeError('HSBC: '+'; '.join(dict.fromkeys(errors))[:900])
         for job in jobs:
+            if f"hsbc:{job['source_id']}" in known:
+                job['_description_known'] = True
+                continue
             if deadline is not None and time.monotonic() >= deadline:
                 errors.append('detail deadline reached'); break
             try:
@@ -104,7 +110,7 @@ def collect(deadline=None):
             except (ValueError, TypeError) as exc:
                 errors.append(job['source_id']+': '+str(exc))
             time.sleep(0.1)
-    missing = sum(not job['description'] for job in jobs)
+    missing = sum(not job['description'] and not job.get('_description_known') for job in jobs)
     if missing:
         errors.insert(0,f'{missing} full descriptions unavailable')
     result = CollectionResult(jobs,status='partial' if errors else 'ok',error='; '.join(dict.fromkeys(errors))[:1200])

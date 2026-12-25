@@ -42,7 +42,7 @@ def _parse_page(html, page):
 
 
 def _description(job, deadline):
-    if deadline is not None and time.time() >= deadline:
+    if deadline is not None and time.monotonic() >= deadline:  # the run deadline is monotonic
         return ""
     # Detail fetches fail intermittently under parallel load: retry once
     # (a missing description is otherwise saved permanently empty).
@@ -67,7 +67,7 @@ def collect(deadline=None):
     seen = {job["source_id"] for job in jobs}
     errors = []
     for page in range(2, min(pages, MAX_PAGES) + 1):
-        if deadline is not None and time.time() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             errors.append("search deadline reached")
             break
         try:

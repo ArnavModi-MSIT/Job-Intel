@@ -27,6 +27,7 @@ at all, same as before this feature existed.
 """
 
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -154,6 +155,17 @@ def posting_location(info, fallback="", *, india_location_names=()):
     return location
 
 
+def requisition_id(ext_path, bullets):
+    """Listing requisition ID. bulletFields[0] normally holds it, but Fidelity now
+    puts an office name there ("Gurgaon Office"), which gave every job in an office
+    the same ID. Use the ID ending the job path when the bullet is plainly a label."""
+    first = bullets[0] if bullets else ""
+    match = re.search(r"_([A-Za-z-]*\d[A-Za-z0-9]*(?:-\d{3,})?)(?:-\d{1,2})?$", ext_path)
+    if match and isinstance(first, str) and " " in first.strip() and not re.search(r"\d", first):
+        return match.group(1)
+    return first or ext_path
+
+
 def fetch_workday(cfg, deadline=None):
     """cfg = {"company": ..., "tenant": ..., "wd_server": ..., "site": ...,
     "fetch_details": bool (optional), "fetch_details_filter": compiled
@@ -224,9 +236,11 @@ def fetch_workday(cfg, deadline=None):
                 errors.append('listing missing title or job detail path')
                 continue
             bullets = j.get("bulletFields") or []
-            req_id = bullets[0] if bullets else ext_path
+            req_id = requisition_id(ext_path, bullets)
             location = j.get("locationsText", "")
-            if not location and len(bullets) > 1:
+            if not location and bullets and req_id != bullets[0] and req_id != ext_path:
+                location = bullets[0]  # the label that displaced the ID is the office
+            elif not location and len(bullets) > 1:
                 location = bullets[1]
             if cfg["company"] == "walmart":
                 if location.startswith("IN ") or j.get("title", "").startswith("(IND)"):

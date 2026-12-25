@@ -25,6 +25,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from backend.core.location import is_india_or_unknown
+from backend.fetchers.result import CollectionResult
 from backend.fetchers.standard import SESSION, TIMEOUT, _get, strip_html  # noqa: F401 (re-exported for debug scripts)
 
 log = logging.getLogger("jobbot")
@@ -102,11 +103,12 @@ def fetch_oracle(cfg, deadline=None):
         else:
             base = f"https://{cfg['tenant']}.fa.oraclecloud.com"
     location_id = cfg.get("location_id")
-    jobs = []
+    jobs, errors = [], []
     offset = 0
     page_size = 100
     while True:
         if deadline is not None and time.monotonic() >= deadline:
+            errors.append("listing deadline reached")
             break
         finder = (
             f"findReqs;siteNumber={cfg['site']},"
@@ -123,6 +125,10 @@ def fetch_oracle(cfg, deadline=None):
         )
         data = _get(url)
         if not data:
+            # No usable reply is a failure, never an empty board.
+            if not jobs:
+                raise RuntimeError("listing unavailable")
+            errors.append(f"listing unavailable at offset {offset}")
             break
         items = data.get("items") or []
         if not items:
@@ -156,7 +162,10 @@ def fetch_oracle(cfg, deadline=None):
             break
 
     if deadline is not None and time.monotonic() >= deadline:
-        return jobs  # out of time budget — skip the enrichment pass entirely
+        # out of time budget — skip the enrichment pass entirely
+        if "listing deadline reached" not in errors:
+            errors.append("detail deadline reached")
+        return CollectionResult(jobs, status="partial", error="; ".join(errors))
 
     to_enrich = [j for j in jobs if is_india_or_unknown(j["location"])]
     if to_enrich:
@@ -171,18 +180,24 @@ def fetch_oracle(cfg, deadline=None):
                 except Exception as e:
                     log.exception("oracle detail fetch failed for %s: %s", job["source_id"], e)
 
-    return jobs
+    return CollectionResult(jobs, status="partial" if errors else "ok", error="; ".join(errors))
 
 
 def collect(oracle_configs, deadline=None):
     if not oracle_configs:
         return []
-    jobs = []
+    jobs, errors, companies = [], [], {}
     with ThreadPoolExecutor(max_workers=min(8, len(oracle_configs))) as pool:
-        futures = [pool.submit(fetch_oracle, cfg, deadline) for cfg in oracle_configs]
-        for f in futures:
+        futures = [(cfg, pool.submit(fetch_oracle, cfg, deadline)) for cfg in oracle_configs]
+        for cfg, f in futures:
             try:
-                jobs += f.result()
+                result = f.result()
+                jobs += result
+                companies[cfg["company"]] = {"status": result.status, "error": result.error}
+                if result.error:
+                    errors.append(cfg["company"] + ": " + result.error)
             except Exception as e:
-                log.exception("an oracle company fetch failed: %s", e)
-    return jobs
+                log.exception("oracle fetch failed for %s: %s", cfg["company"], e)
+                companies[cfg["company"]] = {"status": "failed", "error": str(e)[:300]}
+                errors.append(cfg["company"] + ": " + str(e))
+    return CollectionResult(jobs, status="partial" if errors else "ok", error="; ".join(errors[:5]), companies=companies)

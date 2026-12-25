@@ -22,6 +22,7 @@ from backend.fetchers import axtria
 from backend.fetchers import barracuda
 from backend.fetchers import siemenssoftware
 from backend.fetchers import hsbc
+from backend.fetchers import servicenow
 from backend.fetchers import publicissapient
 log = logging.getLogger("jobbot")
 
@@ -32,17 +33,18 @@ log = logging.getLogger("jobbot")
 # runs once/day), but keeping the fast/high-yield platforms first still
 # means partial logs are more useful if something fails partway through.
 PLATFORMS = [
+    ("servicenow", lambda deadline: servicenow.collect(deadline)),
     ("teradata", lambda deadline: teradata.collect(deadline)),
     ("bmcsoftware", lambda deadline: bmcsoftware.collect(deadline)),
     ("axtria", lambda deadline: axtria.collect(deadline)),
     ("barracuda", lambda deadline: barracuda.collect(deadline)),
     ("siemenssoftware", lambda deadline: siemenssoftware.collect(deadline)),
-    ("hsbc", lambda deadline: hsbc.collect(deadline)),
+    ("hsbc", lambda deadline: hsbc.collect(deadline, known=load_known_job_locations(str(CAREER_DB), "hsbc"))),
     ("publicissapient", lambda deadline: publicissapient.collect(deadline)),
     ("joshtechnologygroup", lambda deadline: joshtechnologygroup.collect(deadline)),
     ("infoedge", lambda deadline: infoedge.collect(deadline)),
     ("ibm", lambda deadline: ibm.collect(deadline)),
-    ("employer_portals", lambda deadline: employer_portals.collect(config.EMPLOYER_PORTALS, deadline)),
+    ("employer_portals", lambda deadline: employer_portals.collect(config.EMPLOYER_PORTALS, deadline, known=load_known_job_locations(str(CAREER_DB), "employer_portals"))),
     ("netapp", lambda deadline: netapp.collect(deadline)),
     ("swissre", lambda deadline: swissre.collect(deadline)),
     ("ea", lambda deadline: ea.collect(deadline)),
@@ -56,7 +58,7 @@ PLATFORMS = [
     ("nutanix", lambda deadline: career_html.fetch('nutanix', deadline)),
     ("mathworks", lambda deadline: career_html.fetch('mathworks', deadline)),
     ("maqsoftware", lambda deadline: career_html.collect_maq(deadline)),
-    ("micron", lambda deadline: career_html.collect_micron(deadline)),
+    ("micron", lambda deadline: career_html.collect_micron(deadline, known=load_known_job_locations(str(CAREER_DB), "micron"))),
     ("workday_students", lambda deadline: workday_india.collect(config.WORKDAY_STUDENTS, deadline)),
     ("morgan_stanley_students", lambda deadline: morgan_stanley_students.collect(deadline)),
     ("unitedhealthgroup", lambda deadline: unitedhealthgroup.collect(deadline)),

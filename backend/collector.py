@@ -55,7 +55,7 @@ from backend.core.dedup import dedup_key
 from backend.core.experience import extract_min_experience
 from backend.core.location import is_india_or_unknown, is_smartrecruiters_india_location, parse_country
 from backend.core.skills import build_patterns, extract_skills
-from backend.core.storage import cleanup_old, delete_by_source, get_custom_skills, get_oracle_jobs_missing_description, get_unprocessed, get_workday_jobs_missing_description, init_db, job_id, load_dedup_keys, load_existing_ids, mark_observed, prune_non_india, record_stats, refresh_atlassian_job, refresh_mastercard_from_workday, refresh_qualcomm_student, refresh_collected_description, reset_experience_years, reset_skills, save_job, update_categories, update_descriptions, update_experience, update_skills
+from backend.core.storage import cleanup_old, delete_by_source, get_custom_skills, get_oracle_jobs_missing_description, get_unprocessed, get_workday_jobs_missing_description, init_db, job_id, load_dedup_keys, load_existing_ids, mark_observed, prune_non_india, record_stats, refresh_atlassian_job, refresh_mastercard_from_workday, refresh_qualcomm_student, refresh_collected_description, requeue_suspect_experience, reset_experience_years, reset_skills, save_job, update_categories, update_descriptions, update_experience, update_skills
 from backend.fetchers.oracle import fetch_requisition_detail
 from backend.fetchers.workday import fetch_job_detail, workday_base
 
@@ -97,6 +97,9 @@ def process_backlog(conn):
     # extraction below.
     skill_patterns = build_patterns(get_custom_skills(conn))
 
+    requeued = requeue_suspect_experience(conn)
+    if requeued:
+        log.info("re-checking %d saved experience value(s) under the current rules", requeued)
     rows = get_unprocessed(conn)
     if not rows:
         return
@@ -242,7 +245,7 @@ def _run():
                         non_india += 1
                         continue
                     if jid in existing_ids:
-                        if platform_name in {"standard", "successfactors", "deloitte", "lowes", "myntra", "makemytrip", "ubs", "pwc", "ea", "swissre", "netapp", "workable", "workday_india", "workday", "eightfold", "employer_portals", "oracle", "icims", "swiggy", "zerodha", "goldman_sachs", "deutsche_bank", "indiamart", "barclays", "apple"}:
+                        if platform_name in {"standard", "successfactors", "deloitte", "lowes", "myntra", "makemytrip", "ubs", "pwc", "ea", "swissre", "netapp", "workable", "workday_india", "workday", "eightfold", "employer_portals", "oracle", "icims", "swiggy", "zerodha", "goldman_sachs", "deutsche_bank", "indiamart", "infoedge", "barclays", "apple", "micron", "hsbc"}:
                             refresh_collected_description(conn, jid, job)
                         if platform_name == "amazon":
                             # Legacy rows carry the hiring legal entity as company.

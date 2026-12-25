@@ -14,7 +14,9 @@ from .standard import strip_html
 
 BASE = "https://www.metacareers.com"
 OFFICES = ["Mumbai, India", "Gurgaon, India", "Bangalore, India", "Hyderabad, India", "New Delhi, India"]
-RESULT_QUERY = "CareersJobSearchResultsV2DataQuery"
+# Renamed by Meta in November 2026. The page no longer names a public count query,
+# so a run cannot confirm its total and is reported as partial.
+RESULT_QUERY = "CPJobSearchSourceQuery"
 COUNT_QUERY = "CareersJobSearchHideFiltersBarV2Query"
 
 
@@ -45,7 +47,7 @@ def _bootstrap(session, deadline):
 
 
 def _query(session, token, operation, variables):
-    response = session.post(BASE + "/api/graphql/", data={"lsd": token, "doc_id": operation, "variables": json.dumps(variables)}, headers={"X-FB-LSD": token, "Referer": BASE + "/jobsearch/"}, timeout=20)
+    response = session.post(BASE + "/graphql", data={"lsd": token, "doc_id": operation, "variables": json.dumps(variables)}, headers={"X-FB-LSD": token, "Referer": BASE + "/jobsearch/"}, timeout=20)
     response.raise_for_status()
     payload = response.json()
     if payload.get("errors") or not isinstance(payload.get("data"), dict):
@@ -76,7 +78,7 @@ def collect(deadline=None):
         session.headers["User-Agent"] = "Mozilla/5.0"
         token, operations = _bootstrap(session, deadline)
         search = {"offices": OFFICES, "results_per_page": None}
-        variables = {"isLoggedIn": False, "viewasUserID": None, "search_input": search}
+        variables = {"search_input": search}
         result = _query(session, token, operations[RESULT_QUERY], variables).get("job_search_with_featured_jobs_v2")
         if not isinstance(result, dict) or not isinstance(result.get("all_jobs"), list):
             raise RuntimeError("Meta: invalid public listing response")

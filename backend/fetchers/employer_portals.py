@@ -68,13 +68,14 @@ def fetch_darwinbox(cfg, deadline=None):
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
             "Accept": "application/json, text/plain, */*", "Referer": careers + "/allJobs"})
+        # The careers page sends companyId on every candidateapi call (seen 24 December 2026).
         # Warm the session (cookies) the way a browser does; some tenants 403
         # a cold POST. Failure here is non-fatal.
         get_text(session, careers + "/allJobs")
         for page in range(1, 501):
             if _expired(deadline):
                 errors.append("listing deadline reached"); break
-            data = post_json(session, base + "/ms/candidateapi/job/alljobs", json={"page": page, "limit": 20})
+            data = post_json(session, base + "/ms/candidateapi/job/alljobs", params={"companyId": "main"}, json={"page": page, "limit": 20})
             if not isinstance(data, dict) or data.get("status") != "success" or not isinstance(data.get("data"), list):
                 errors.append("Darwinbox listing unavailable"); break
             count = data.get("job_counts")
@@ -554,7 +555,9 @@ ADAPTERS = {"darwinbox": fetch_darwinbox, "keka": fetch_keka,
             "upstox": fetch_upstox, "jibe": fetch_jibe, "unitedairlines": fetch_unitedairlines, "dataweave": fetch_dataweave, "kissht": fetch_kissht, "talentbrew": fetch_talentbrew, "avature": fetch_avature, "capgemini": fetch_capgemini, "urbancompany": fetch_urbancompany, "mckinsey": fetch_mckinsey}
 
 
-def collect(configs, deadline=None):
+def collect(configs, deadline=None, known=None):
+    """known: ids whose description is already stored; Avature sites skip those."""
+    configs = [{**cfg, "known": known} if known and cfg["kind"] == "avature" else cfg for cfg in configs]
     jobs, errors = [], []
     companies = {}
     with ThreadPoolExecutor(max_workers=min(4, len(configs) or 1)) as pool:

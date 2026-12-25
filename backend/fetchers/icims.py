@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 from backend.fetchers.http_client import get_json
+from .result import CollectionResult
 from .standard import strip_html  # reuse the same HTML->text helper
 
 log = logging.getLogger("jobbot")
@@ -64,13 +65,18 @@ def fetch_icims(cfg, deadline=None):
     api_path = cfg.get("api_path", "/jobs")
     extra_params = cfg.get("extra_params", "")
     apply_domain = cfg.get("apply_domain")
-    jobs = []
+    jobs, errors = [], []
     page = 1
     while True:
         if deadline is not None and time.monotonic() >= deadline:
+            errors.append("listing deadline reached")
             break
         data = _fetch_page(jobs_domain, page, api_path, extra_params)
         if not data:
+            # No usable reply is a failure, never an empty board.
+            if not jobs:
+                raise RuntimeError("listing unavailable")
+            errors.append(f"listing page {page} unavailable")
             break
         page_jobs = data.get("jobs", [])
         # totalCount defaulting to 0 (via .get's fallback) used to make
@@ -116,23 +122,29 @@ def fetch_icims(cfg, deadline=None):
         if total and len(jobs) >= total:
             break
         time.sleep(0.3)
-    return jobs
+    return CollectionResult(jobs, status="partial" if errors else "ok", error="; ".join(errors))
 
 
 def collect(icims_configs, deadline=None):
     if not icims_configs:
         return []
-    jobs = []
+    jobs, errors, companies = [], [], {}
     failures = 0
     with ThreadPoolExecutor(max_workers=min(8, len(icims_configs))) as pool:
         futures = {pool.submit(fetch_icims, cfg, deadline): cfg for cfg in icims_configs}
         for f in futures:
             cfg = futures[f]
             try:
-                jobs += f.result()
+                result = f.result()
+                jobs += result
+                companies[cfg["company"]] = {"status": result.status, "error": result.error}
+                if result.error:
+                    errors.append(cfg["company"] + ": " + result.error)
             except Exception as e:
                 log.exception("icims fetch failed for %s: %s", cfg.get("company"), e)
                 failures += 1
+                companies[cfg["company"]] = {"status": "failed", "error": str(e)[:300]}
+                errors.append(cfg["company"] + ": " + str(e))
     if failures == len(icims_configs):
         raise RuntimeError(f"icims fetcher: all {len(icims_configs)} compan(ies) failed")
-    return jobs
+    return CollectionResult(jobs, status="partial" if errors else "ok", error="; ".join(errors[:5]), companies=companies)

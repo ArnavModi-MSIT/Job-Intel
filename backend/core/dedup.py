@@ -8,7 +8,7 @@ import hashlib
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from backend.core.location import parse_city
+from backend.core.location import clean_location, parse_city
 
 # Only strip a 2024-2029 number when it's clearly acting as a batch/grad-year
 # qualifier — parenthesized ("(2027)"), dash-prefixed ("- 2027"), or paired
@@ -67,7 +67,7 @@ def dedup_key(company, title, location, description=None, url=None):
     return (
         (company or "").strip().lower(),
         normalize_title(title),
-        parse_city(location).lower(),
+        parse_city(clean_location(location)).lower(),
         normalize_description(description),
         canonical_job_url(url),
     )

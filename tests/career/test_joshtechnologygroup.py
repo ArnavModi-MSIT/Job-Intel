@@ -59,6 +59,27 @@ class JoshTests(unittest.TestCase):
         self.assertEqual(len(result),1)
         self.assertIn('repeated listing',result.error)
 
+    def test_current_opening_row_listing_layout(self):
+        # Site redesign, Dec 2026: openings are a.opening-row links under group headings.
+        html=('<main><h3>Technical</h3><ul><li><a class="opening-row flex" href="https://joshtechnologygroup.com/careers/engineer">'
+              '<span>Engineer</span><span aria-hidden="true" class="apply-tab">Apply</span></a></li></ul></main>')
+        jobs,_,errors=jtg._list(html)
+        self.assertEqual(jobs,{URL:'Engineer'})
+        self.assertEqual(errors,[])
+
+    def test_current_detail_layout(self):
+        html=(f'<html><head><link rel="canonical" href="{URL.rstrip("/")}"></head><body><main><h1>Engineer</h1>'
+              '<dl><div><dt><span>Experience<!-- -->:</span></dt><dd>2+ Years</dd></div>'
+              '<div><dt>Work Location:</dt><dd>Gurugram/Gurgaon – Work from office</dd></div></dl>'
+              '<section aria-label="Core Responsibilities"><h2>Core Responsibilities</h2><ul><li>Test software</li></ul></section>'
+              '</main></body></html>')
+        job=jtg._detail(html,URL)
+        self.assertEqual(job['title'],'Engineer')
+        self.assertEqual(job['source_id'],'engineer')
+        self.assertIn('India',job['location'])
+        for text in ['Experience: 2+ Years','Test software']:
+            self.assertIn(text,job['description'])
+
     def test_deadline_and_registration(self):
         with patch.object(jtg,'get_text') as fetch,self.assertRaises(RuntimeError):jtg.collect(deadline=0)
         fetch.assert_not_called()

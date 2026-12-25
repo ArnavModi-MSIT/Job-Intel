@@ -505,6 +505,23 @@ def reset_experience_years(conn):
     return cur.rowcount
 
 
+# Raise this when core/experience.py stops reading some large counts as requirements.
+EXPERIENCE_RULES_VERSION = "2"
+
+
+def requeue_suspect_experience(conn):
+    """Once per rules version, re-derive saved minimums of 10 years or more: older
+    rules read company history ("for over 50 years") as a requirement. Only the
+    extracted value is recomputed; dismissal and tracking are untouched."""
+    row = conn.execute("SELECT value FROM platform_settings WHERE key='experience_rules'").fetchone()
+    if row and row[0] == EXPERIENCE_RULES_VERSION:
+        return 0
+    cur = conn.execute("UPDATE jobs SET experience_years = NULL WHERE experience_years >= 10")
+    conn.execute("INSERT OR REPLACE INTO platform_settings VALUES('experience_rules', ?)", (EXPERIENCE_RULES_VERSION,))
+    conn.commit()
+    return cur.rowcount
+
+
 def record_stats(conn, run_id, platform, fetched, matched, saved, runtime_seconds, status="ok", error=None):
     conn.execute(
         "INSERT INTO run_stats (run_id, timestamp, platform, jobs_fetched, jobs_matched, "

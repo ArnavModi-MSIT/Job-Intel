@@ -25,7 +25,7 @@ def collect(deadline=None):
         if not get_text(session,CAREERS):raise RuntimeError("Zepto careers page unavailable")
         for page in range(1,501):
             if deadline is not None and time.monotonic()>=deadline:errors.append("deadline reached");break
-            data=post_json(session,ENDPOINT,json={"page":page,"limit":20})
+            data=post_json(session,ENDPOINT,params={"companyId":"main"},json={"page":page,"limit":20})
             if not isinstance(data,dict) or data.get("status")!="success" or not isinstance(data.get("data"),list):
                 if not jobs:raise RuntimeError("Zepto public careers feed unavailable or invalid")
                 errors.append(f"page {page} failed");break

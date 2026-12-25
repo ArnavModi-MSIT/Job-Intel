@@ -16,8 +16,12 @@ while ($null -ne ($taskLine = [Console]::ReadLine())) {
         } elseif ($taskRequest.kind -eq 'detail') {
             $taskId = [string]$taskRequest.id
             if ($taskId -notmatch '^[0-9]{1,18}$') { throw 'Invalid job ID' }
-            $taskBody = @{ jobId=[long]$taskId; companyId=15578; domain='careers.infoedge.com' } | ConvertTo-Json -Compress
-            $taskResponse = Invoke-WebRequest -Uri 'https://public.zwayam.com/jobs-service/v1/jobs/careersite' -Method Post -Body $taskBody -ContentType 'application/json' -HttpVersion 2.0 -TimeoutSec 15
+            $taskSlug = [string]$taskRequest.slug
+            if ($taskSlug -notmatch '^[^\s/?#]{1,300}$') { throw 'Invalid job URL' }
+            # Same fields as the careers page. Without jobUrl/externalSource/campusUrl
+            # the endpoint answered 404 for every posting (24 December 2026).
+            $taskBody = [ordered]@{ jobUrl=$taskSlug; externalSource='CareerSite'; campusUrl='empty'; companyId='15578'; jobId=$taskId } | ConvertTo-Json -Compress
+            $taskResponse = Invoke-WebRequest -Uri 'https://public.zwayam.com/jobs-service/v1/jobs/careersite' -Method Post -Body ([System.Text.Encoding]::UTF8.GetBytes($taskBody)) -ContentType 'application/json' -HttpVersion 2.0 -TimeoutSec 15
         } else { throw 'Unsupported public request' }
         $taskData = $taskResponse.Content | ConvertFrom-Json -AsHashtable -Depth 100
         $taskReply = @{ok=$true; data=$taskData}

@@ -8,6 +8,8 @@ that needs to be reliably correct.
 """
 
 import re
+import unicodedata
+from functools import lru_cache
 
 # Not exhaustive — covers countries this project's current company list
 # actually posts jobs in. Add more as needed; unmatched locations fall
@@ -39,11 +41,18 @@ COUNTRIES = [
     "slovakia", "bulgaria", "lithuania", "latvia", "estonia", "croatia", "slovenia",
     "ecuador", "venezuela", "panama", "puerto rico", "dominican republic", "ghana",
     "ethiopia", "tanzania", "uganda", "jamaica",
+    # Seen in the 24 December 2026 run, where "Unknown" had let them through.
+    "armenia", "kazakhstan", "uzbekistan", "kyrgyzstan", "zambia", "zimbabwe", "bermuda",
+    "cayman islands", "cyprus", "tunisia", "algeria", "jordan", "palestine", "lebanon", "oman", "iraq",
+    "myanmar", "cambodia", "laos", "mongolia", "viet nam", "bolivia", "paraguay", "nicaragua",
+    "honduras", "guatemala", "el salvador", "moldova", "albania", "montenegro", "north macedonia",
+    "bosnia and herzegovina", "iceland", "malta", "belarus", "côte d'ivoire", "senegal", "cameroon",
+    "rwanda", "botswana", "namibia", "mozambique", "angola", "mauritius", "maldives",
 ]
 
 _COUNTRY_DISPLAY = {
     "usa": "United States", "us": "United States",
-    "uk": "United Kingdom",
+    "uk": "United Kingdom", "viet nam": "Vietnam",
     "uae": "United Arab Emirates",
     "ind": "India",
     "türkiye": "Türkiye", "turkiye": "Türkiye", "turkey": "Türkiye",
@@ -115,9 +124,34 @@ _FOREIGN_CITY_COUNTRY = {
     "sao paulo": "Brazil", "mexico city": "Mexico", "new york": "United States", "austin": "United States",
     "san jose": "United States", "los angeles": "United States", "atlanta": "United States",
     "dallas": "United States", "houston": "United States", "denver": "United States",
+    "san francisco": "United States", "sf": "United States", "nyc": "United States", "seattle": "United States",
+    "chicago": "United States", "boston": "United States", "palo alto": "United States", "miami": "United States",
+    "mountain view": "United States", "bellevue": "United States", "district of columbia": "United States",
+    "são paulo": "Brazil", "zürich": "Switzerland", "barcelona": "Spain", "lisbon": "Portugal",
+    "bucharest": "Romania", "ontario": "Canada", "riyadh": "Saudi Arabia",
+}
+# Longest first, whole words: "Hybrid - London", "Dublin/London", "Sydney Or Melbourne".
+_FOREIGN_CITY_RE = re.compile(
+    r"\b(" + "|".join(re.escape(c) for c in sorted(_FOREIGN_CITY_COUNTRY, key=len, reverse=True)) + r")\b")
+# "GB-London", "AU-Sydney", "FutureSite-DE-Berlin" (Snowflake). Upper case only.
+_COUNTRY_PREFIXES = {
+    "GB": "United Kingdom", "UK": "United Kingdom", "US": "United States", "AU": "Australia", "JP": "Japan",
+    "KR": "South Korea", "DE": "Germany", "NL": "Netherlands", "PL": "Poland", "CA": "Canada", "FR": "France",
+    "SE": "Sweden", "CH": "Switzerland", "IL": "Israel", "SG": "Singapore", "AE": "United Arab Emirates",
+    "IE": "Ireland", "ES": "Spain", "IT": "Italy", "BR": "Brazil", "MX": "Mexico", "HK": "Hong Kong",
+}
+_COUNTRY_PREFIX_RE = re.compile(r"^(?:FutureSite-)?([A-Z]{2})-[A-Z]")
+# ISO codes standing alone as a comma segment: "Zagreb, HRV", "Central, HK".
+_COUNTRY_CODES = {
+    "GBR": "United Kingdom", "USA": "United States", "AUS": "Australia", "CAN": "Canada", "FRA": "France",
+    "DEU": "Germany", "HRV": "Croatia", "CRI": "Costa Rica", "MYS": "Malaysia", "SGP": "Singapore",
+    "HK": "Hong Kong", "HKG": "Hong Kong", "KSA": "Saudi Arabia", "SAU": "Saudi Arabia", "ARE": "United Arab Emirates",
+    "POL": "Poland", "IRL": "Ireland", "NLD": "Netherlands", "ESP": "Spain", "ITA": "Italy", "JPN": "Japan",
+    "KOR": "South Korea", "CHN": "China", "PHL": "Philippines", "MEX": "Mexico", "BRA": "Brazil",
 }
 
 
+@lru_cache(maxsize=65536)
 def parse_country(location):
     if not location:
         return "Unknown"
@@ -153,12 +187,19 @@ def parse_country(location):
     # to mean Indiana here.
     if re.match(r"^in-", text):
         return "India"
+    # An Indian city beside foreign ones ("Dubai, Bangalore") may still be an
+    # India posting, so the foreign signals below apply only without one.
+    if _INDIA_CITY_RE.search(text):
+        return "Unknown"
+    prefix = _COUNTRY_PREFIX_RE.match(location.strip())
+    if prefix and prefix.group(1) in _COUNTRY_PREFIXES:
+        return _COUNTRY_PREFIXES[prefix.group(1)]
+    for segment in re.split(r"[,;|]", location):
+        if segment.strip() in _COUNTRY_CODES:
+            return _COUNTRY_CODES[segment.strip()]
     # A well-known foreign city with no country spelled out ("London", "Tokyo").
-    for segment in segments:
-        country = _FOREIGN_CITY_COUNTRY.get(segment)
-        if country:
-            return country
-    return "Unknown"
+    city = _FOREIGN_CITY_RE.search(text)
+    return _FOREIGN_CITY_COUNTRY[city.group(1)] if city else "Unknown"
 
 
 def parse_city(location):
@@ -291,11 +332,43 @@ _INDIA_CITY_STATES = {
     "bhubaneswar": ("Bhubaneswar", "Odisha"), "vadodara": ("Vadodara", "Gujarat"),
     "surat": ("Surat", "Gujarat"),
 }
+# Every known spelling -> (city, state). Longest first, so "New Delhi" and
+# "Navi Mumbai" win over the shorter name inside them.
+_INDIA_CITY_ALIASES = {**{alias: _INDIA_CITY_STATES[city.lower()] for alias, city in _CITY_SPELLINGS.items()
+                          if city.lower() in _INDIA_CITY_STATES}, **_INDIA_CITY_STATES}
+_INDIA_CITY_RE = re.compile(
+    r"\b(" + "|".join(re.escape(a) for a in sorted(_INDIA_CITY_ALIASES, key=len, reverse=True)) + r")\b", re.I)
+_LIST_JOINERS = {"and", "or"}
 _STREET_WORDS_RE = re.compile(
     r"\d|\b(?:road|rd|street|st\.|floor|fl\b|tower|park|block|sector|plot|building|bldg|campus|"
     r"tech\s*park|highway|nagar|layout|phase|survey|no\.)\b", re.I)
 
 
+def _india_cities(text):
+    """"City, State, India" for an Indian location in an unusual arrangement, else ""."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    if parse_country(plain) not in ("India", "Unknown") or is_remote(plain):
+        return ""  # is_remote() reads this string later, so a remote label must survive
+    lowered = plain.lower()
+    if _FOREIGN_CITY_RE.search(lowered):
+        return ""
+    cities = list(dict.fromkeys(_INDIA_CITY_ALIASES[m.group(1).lower()] for m in _INDIA_CITY_RE.finditer(lowered)))
+    if ("New Delhi", "Delhi") in cities:
+        cities = [c for c in cities if c != ("Delhi", "Delhi")]
+    if len(cities) == 1:
+        # Without the country spelled out, a longer phrase is not proof enough.
+        if parse_country(plain) != "India" and len(re.findall(r"[a-z]+", lowered)) > 4:
+            return ""
+        hybrid = " (Hybrid)" if re.search(r"\bhybrid\b", lowered) else ""
+        return f"{cities[0][0]}, {cities[0][1]}, India{hybrid}"
+    if len(cities) > 1:
+        rest = re.findall(r"[a-z]+", _INDIA_CITY_RE.sub(" ", lowered))
+        if all(word in _INDIA_FILLER or word in _LIST_JOINERS for word in rest):
+            return "; ".join(f"{city}, {state}, India" for city, state in cities)
+    return ""
+
+
+@lru_cache(maxsize=65536)
 def clean_location(location):
     """Normalize a stored location string.
 
@@ -303,12 +376,22 @@ def clean_location(location):
     - a street/building address that names a known Indian city ("Samsung R&D
       Campus, 1st Floor, Tower B, Bagmane Tech Park, Bengaluru") becomes
       "City, State, India".
+    - an India location naming one known city in any arrangement ("IN - Bengaluru",
+      "India, Bangalore, RMZ", "Bengaluru, Karnātaka") becomes the same form, and one
+      that only lists several becomes a ";" list.
     Anything else is returned with whitespace tidied, never guessed at."""
     text = re.sub(r"\s+", " ", (location or "").replace("\xa0", " ")).strip(" ,;")
     if not text:
         return ""
     if ";" in text:
-        return "; ".join(part for part in (clean_location(p) for p in text.split(";")) if part)
+        return "; ".join(dict.fromkeys(part for part in (clean_location(p) for p in text.split(";")) if part))
+    # "Chennai, Tamil Nadu, India, Bengaluru, Karnataka, India"
+    pieces = [p for p in re.split(r"(?<=\bIndia),\s*", text) if p.strip().lower() != "india"]
+    if len(pieces) > 1 and all(_INDIA_CITY_RE.search(p) and p.endswith("India") for p in pieces):
+        return "; ".join(dict.fromkeys(clean_location(p) for p in pieces))
+    named = _india_cities(text)
+    if named:
+        return named
     # One canonical spelling per city: "Bangalore", "Bengaluru, KA", "BLR, IN" ... -> Bengaluru.
     segments = [seg.strip() for seg in re.split(r"[,]", text) if seg.strip()]
     head = _CITY_SPELLINGS.get(segments[0].lower(), segments[0]) if segments else ""

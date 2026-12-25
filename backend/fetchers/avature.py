@@ -113,6 +113,9 @@ def parse_detail(html):
 
 
 def fetch(cfg, deadline=None):
+    """cfg["known"]: ids ("company:id") whose description is already stored. They are not
+    fetched again, so a run cut short by the deadline reaches the blank ones next time."""
+    known = cfg.get("known") or {}
     host, path, company = cfg["host"], cfg["path"].rstrip("/"), cfg["company"]
     base = f"https://{host}{path}"
     jobs, seen, errors, total = [], set(), [], None
@@ -158,6 +161,9 @@ def fetch(cfg, deadline=None):
             errors.append("listing page limit reached")
 
     def detail(job):
+        if f"{company}:{job['source_id']}" in known:
+            job["_description_known"] = True
+            return ""
         if deadline is not None and time.monotonic() >= deadline:
             return ""
         with requests.Session() as session:
@@ -170,7 +176,7 @@ def fetch(cfg, deadline=None):
         for job, text in zip(jobs, pool.map(detail, jobs)):
             job["description"] = text
             job["company"] = company
-            if not text:
+            if not text and not job.get("_description_known"):
                 errors.append("description unavailable: " + job["source_id"])
     if not jobs:
         raise RuntimeError(f"Avature {host}: no India listings")

@@ -14,6 +14,9 @@ SEARCH_URL = 'https://www.ibm.com/in-en/careers/search?field_keyword_05%5B0%5D=I
 PAGE_SIZE, MAX_PAGES = 100, 200
 DETAIL_URL = 'https://careers.ibm.com/en_US/careers/JobDetailWidget?jobId={}'
 DETAIL_WORKERS = 6
+# careers.ibm.com can answer with an AWS WAF challenge: HTTP 202 and an empty
+# body. That is a refusal, not a posting without the field, so stop asking.
+MAX_DETAIL_REFUSALS = 3
 # The search index body omits the "Years of Experience" field; the detail
 # widget renders it as <strong>Years of Experience:</strong><br>5&nbsp;-&nbsp;7.
 _EXPERIENCE_RE = re.compile(
@@ -66,28 +69,55 @@ def _record(hit):
                 url=f'https://careers.ibm.com/careers/JobDetail?jobId={ids[0]}', description=text)
 
 
+class DetailRefused(RuntimeError):
+    """The detail page was not served (bot check, empty page or rejected request)."""
+
+
 def _detail_experience(session, job_id):
     """Years-of-experience text from the posting's detail widget, or ''."""
     html = get_text(session, DETAIL_URL.format(job_id))
+    if not (html or '').strip() or (re.search(r'awsWaf|challenge-container|gokuProps', html)
+                                    and not re.search(r'responsibilit|qualification|expertise', html, re.I)):
+        raise DetailRefused('bot check or empty page')
     match = _EXPERIENCE_RE.search(html.replace('&nbsp;', ' ').replace('\xa0', ' '))
     return re.sub(r'\s+', ' ', match.group(1)).strip() if match else ''
 
 
 def _add_experience(session, jobs, deadline, errors):
+    refusals = []
+
     def one(job):
+        if len(refusals) >= MAX_DETAIL_REFUSALS:
+            return job, None, None
         if deadline is not None and time.monotonic() >= deadline:
             return job, None, 'deadline reached'
         try:
             return job, _detail_experience(session, job['source_id']), None
+        except DetailRefused:
+            refusals.append(job['source_id'])
+            return job, None, None
         except Exception as exc:  # one bad detail page must not drop the catalogue
             return job, None, f"experience fetch failed for {job['source_id']}: {exc}"
     todo = [j for j in jobs if not re.search(r'years\s+of\s+experience', j['description'], re.I)]
-    with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
-        for job, years, error in pool.map(one, todo):
+
+    def results():
+        # Ask one at a time first: when the site refuses, thousands of further
+        # requests would only be refused too.
+        for job in todo[:MAX_DETAIL_REFUSALS]:
+            yield one(job)
+        with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
+            yield from pool.map(one, todo[MAX_DETAIL_REFUSALS:])
+
+    if todo:
+        for job, years, error in results():
             if error:
                 errors.append(error)
             elif years:
                 job['description'] = f"{job['description']}\nYears of Experience: {years}".strip()
+    if len(refusals) >= MAX_DETAIL_REFUSALS:
+        errors.insert(0, 'years of experience unavailable: IBM job pages returned a bot check or empty page; stopped asking')
+    elif refusals:
+        errors.append(f'years of experience unavailable for {len(refusals)} posting(s)')
 
 
 def collect(deadline=None):

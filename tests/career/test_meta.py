@@ -13,7 +13,6 @@ class MetaTests(unittest.TestCase):
         with patch.object(meta, '_bootstrap', return_value=('fixture', {meta.RESULT_QUERY: '1', meta.COUNT_QUERY: '2'})), patch.object(meta, '_query', side_effect=responses) as query, patch.object(meta, '_description', return_value='Python required'):
             result = meta.collect()
         self.assertEqual(query.call_args_list[0].args[3]['search_input']['offices'], meta.OFFICES)
-        self.assertFalse(query.call_args_list[0].args[3]['isLoggedIn'])
         return result
 
     def test_all_offices_and_excludes_featured_recommendations(self):
@@ -26,6 +25,14 @@ class MetaTests(unittest.TestCase):
         result = self.collect_fixture(2)
         self.assertEqual(result.status, 'partial')
         self.assertIn('1 of 2', result.error)
+
+    def test_bootstrap_reads_current_operation_name(self):
+        page = '["LSD",[],{"token":"abc"},1]<script src="https://static.xx.fbcdn.net/a.js"></script>'
+        code = '__d("CPJobSearchSourceQuery_candidate_portalRelayOperation",[],(function(t,n,r,o,a,i){a.exports="29041839598754668"}),null);'
+        with patch.object(meta, 'get_text', side_effect=[page, code]):
+            token, operations = meta._bootstrap(None, None)
+        self.assertEqual(token, 'abc')
+        self.assertEqual(operations, {meta.RESULT_QUERY: '29041839598754668'})
 
     def test_missing_operation_fails(self):
         with patch.object(meta, '_bootstrap', side_effect=RuntimeError('operation unavailable')):

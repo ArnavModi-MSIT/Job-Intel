@@ -1,8 +1,8 @@
 # Career-page company inventory
 
-Updated: 19 November 2026.
+Updated: 24 December 2026.
 
-**399 company/display-name entries** configured in the career-page pipeline. Multiple boards or student feeds for the same display name share one row; separate divisions may retain their own display names.
+**397 company/display-name entries** configured in the career-page pipeline. Multiple boards or student feeds for the same display name share one row; separate divisions may retain their own display names.
 
 This is a configuration inventory, not a live health check, a count of companies with current jobs, or a guarantee of complete descriptions. It excludes the separate URL-reader pipeline.
 
@@ -16,7 +16,7 @@ The older `COMPANY_SOURCES.json` is a curated 75-company audit input, not the fu
 |---|---|---|
 | 3M | `threem` | `workday_india` |
 | 6sense | `6sense` | `greenhouse` |
-| Abnormal AI | `abnormalsecurity` | `greenhouse` |
+| Abnormal AI | `abnormal.ai` | `ashby` |
 | Acceldata | `acceldata` | `lever` |
 | Accenture | `accenture` | `workday_india` |
 | Acko | `acko` | `employer_portals / kula` |
@@ -101,7 +101,6 @@ The older `COMPANY_SOURCES.json` is a curated 75-company audit input, not the fu
 | ConnectWise | `connectwise` | `greenhouse` |
 | Couchbase | `couchbaseinc` | `greenhouse` |
 | Coupa | `coupa` | `lever` |
-| Coursera | `coursera` | `greenhouse` |
 | CRED | `cred` | `lever` |
 | CrowdStrike | `crowdstrike` | `workday_india` |
 | Cummins | `cummins` | `employer_portals / oracle` |
@@ -329,7 +328,7 @@ The older `COMPANY_SOURCES.json` is a curated 75-company audit input, not the fu
 | Sarvam | `sarvam` | `ashby` |
 | Scaler | `interviewbit` | `smartrecruiters` |
 | Schneider Electric | `schneiderelectric` | `employer_portals / jibe` |
-| ServiceNow | `servicenow` | `smartrecruiters` |
+| ServiceNow | `servicenow` | `servicenow (dedicated adapter)` |
 | Shell | `shell` | `workday_india` |
 | Siemens Digital Industries Software | `siemenssoftware` | `siemenssoftware (dedicated adapter)` |
 | Siemens Healthineers | `siemenshealthineers` | `workday_india` |
@@ -364,7 +363,6 @@ The older `COMPANY_SOURCES.json` is a curated 75-company audit input, not the fu
 | Thales | `thales` | `workday_india` |
 | Thomson Reuters | `thomsonreuters` | `workday_india` |
 | ThoughtSpot | `thoughtspot` | `workday_india` |
-| Thoughtworks | `thoughtworks` | `greenhouse` |
 | Tiger Analytics | `tiger-analytics` | `workable` |
 | Toast | `toast` | `greenhouse` |
 | Tower Research Capital | `towerresearchcapital` | `tower_research (dedicated adapter)` |
@@ -420,7 +418,9 @@ Excluded from the active count and collection. Existing saved records and export
 
 | Company | Source | Reason |
 |---|---|---|
+| Coursera | [coursera](https://careers.coursera.com/) | Removed 24 December 2026: its Greenhouse board returns HTTP 404. The new careers site is behind AWS WAF and reCAPTCHA. |
 | EXL | [exl](https://fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2/jobs) | Removed 19 November 2026: the stored postings are mostly operations, credit-control and non-technical roles with little fit for data, analytics or software entry roles. |
 | Expedia Group | [expedia](https://careers.expediagroup.com/jobs/?filter%5Bcountry%5D=India) | Disabled 27 October 2026: HTTP 403; earlier HTTP 429 rate limiting. |
 | Hudson River Trading | [hrt](https://www.hudsonrivertrading.com/careers/?locations=mumbai%2C) | Disabled 27 October 2026: HTTP 403 access challenge. |
 | Qualcomm | [qualcomm](https://careers.qualcomm.com/careers?location=India) | Disabled 8 November 2026: HTTP 405 from AWS WAF human verification (CAPTCHA) on /api/pcsx/search; covers the main India feed and the Intern-only qualcomm_students collector. |
+| Thoughtworks | [thoughtworks](https://www.thoughtworks.com/careers/jobs) | Removed 24 December 2026: its Greenhouse board returns HTTP 404. The company site now lists its own jobs, one of them in India when checked. |

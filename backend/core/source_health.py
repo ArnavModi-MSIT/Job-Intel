@@ -39,7 +39,7 @@ def configured_company_sources():
         "deloitte": "deloitte", "mastercard_workday": "mastercard", "amazon": "amazon",
         "atlassian": "atlassian", "expedia": "expedia", "apple": "apple", "goldman_sachs": "goldman_sachs",
         "deutsche_bank": "deutsche_bank", "bank_of_america": "Bank of America", "barclays": "barclays",
-        "flipkart": "flipkart", "meta": "meta", "uber": "uber",
+        "flipkart": "flipkart", "meta": "meta", "uber": "uber", "servicenow": "servicenow",
     }
     for platform, company in dedicated.items():
         result[company].add(platform)

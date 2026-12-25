@@ -48,6 +48,12 @@ class HsbcTests(unittest.TestCase):
                 jobs=hsbc.collect()
             self.assertEqual(jobs.status,'partial');self.assertEqual(len(jobs),1)
 
+    def test_known_descriptions_are_not_requested_again(self):
+        with patch.object(hsbc,'get_json',side_effect=[page([row(),row(2)]),row(2)]) as fetch,patch.object(hsbc.time,'sleep'):
+            jobs=hsbc.collect(known={'hsbc:1':'Delhi, India'})
+        self.assertEqual(fetch.call_count,2);self.assertEqual(jobs.status,'ok')
+        self.assertTrue(jobs[0]['_description_known']);self.assertTrue(jobs[1]['description'])
+
     def test_deadline_and_registration(self):
         with patch.object(hsbc,'get_json') as fetch,self.assertRaises(RuntimeError):hsbc.collect(deadline=0)
         fetch.assert_not_called()

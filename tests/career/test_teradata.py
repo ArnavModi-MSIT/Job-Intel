@@ -6,14 +6,19 @@ def row(id='1',**kw):
  r=dict(key=id,title='Data Engineer',descriptionHTML='<p>Python responsibilities</p>',primaryPlace={'name':'Hyderabad, Telangana, India'},places={'nodes':[]});r.update(kw);return r
 
 def page(rows,total=None,more=False,cursor='next'):
- return {'data':{'searchJobPostings':{'results':dict(nodes=rows,totalCount=len(rows) if total is None else total,pageInfo=dict(hasNextPage=more,endCursor=cursor))}}}
+ return {'data':{'searchJobs':{'results':dict(nodes=rows,totalCount=len(rows) if total is None else total,pageInfo=dict(hasNextPage=more,endCursor=cursor))}}}
 class TeradataTests(unittest.TestCase):
- def test_cursor_and_india_filter(self):
+ def test_cursor_pagination(self):
   with patch.object(t,'post_json',side_effect=[page([row()],2,True),page([row('2')],2)]) as fetch,patch.object(t.time,'sleep'):
    jobs=t.collect()
   self.assertEqual(jobs.status,'ok');self.assertEqual(len(jobs),2)
   self.assertEqual(fetch.call_args_list[1].kwargs['json']['variables']['after'],'next')
-  self.assertEqual(fetch.call_args.kwargs['json']['variables']['filters'],{'location':[{'address':'India'}]})
+  self.assertIn('searchGoogleJobDiscovery',fetch.call_args.kwargs['json']['query'])
+ def test_other_countries_are_counted_but_not_returned(self):
+  foreign=[row('2',primaryPlace={'name':'San Diego, CA, USA'}),row('3',primaryPlace=None)]
+  with patch.object(t,'post_json',return_value=page([row()]+foreign)):jobs=t.collect()
+  self.assertEqual(jobs.status,'ok');self.assertEqual([j['source_id'] for j in jobs],['1'])
+  self.assertEqual(jobs.source_counts['unique'],3)
  def test_positive_india_evidence_and_title_identity(self):
   for r in [row(key=''),row(title=''),row(primaryPlace={'name':'Indiana, USA'})]:
    with self.assertRaises(ValueError):t._job(r)
